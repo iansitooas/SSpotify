@@ -1324,7 +1324,7 @@ ipcMain.handle('drive:loginWindow', async () => {
       parent: mainWindow,
       modal: true,
       title: 'Autenticación Oficial de Google Drive — SSpotify',
-      icon: getAppIconPath(),
+      icon: ICON_PATH,
       backgroundColor: '#121212',
       autoHideMenuBar: true,
       webPreferences: {
@@ -1333,6 +1333,10 @@ ipcMain.handle('drive:loginWindow', async () => {
         partition: 'persist:sspotify_gdrive'
       }
     });
+
+    authWin.webContents.setUserAgent(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    );
 
     let resolved = false;
     let capturedLoginEmail = '';
@@ -1498,7 +1502,7 @@ ipcMain.handle('drive:openOrganizedFolder', async () => {
     height: 680,
     parent: mainWindow,
     title: `Mi Google Drive (${lib.settings?.driveSubfolderName || 'SSpotify_Musica'}) — SSpotify`,
-    icon: getAppIconPath(),
+    icon: ICON_PATH,
     backgroundColor: '#121212',
     autoHideMenuBar: true,
     webPreferences: {
@@ -1507,6 +1511,9 @@ ipcMain.handle('drive:openOrganizedFolder', async () => {
       partition: 'persist:sspotify_gdrive'
     }
   });
+  driveWin.webContents.setUserAgent(
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+  );
   driveWin.loadURL('https://drive.google.com/drive/my-drive');
   return { ok: true, mode: 'web-drive' };
 });
