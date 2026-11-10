@@ -2191,6 +2191,99 @@ input[type='range']::-webkit-slider-thumb {
   gap: 10px;
 }
 
+.drive-account-step {
+  background: var(--sp-card);
+  border: 1.5px solid var(--sp-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.drive-account-step.needs-attention {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+.drive-step-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drive-step-num {
+  background: rgba(var(--sp-accent-rgb), 0.18);
+  color: var(--sp-accent);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  letter-spacing: 0.4px;
+}
+
+.drive-connect-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drive-login-alt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--sp-subdued);
+}
+
+.drive-connected-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(var(--sp-accent-rgb), 0.08);
+  border: 1px solid rgba(var(--sp-accent-rgb), 0.35);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.drive-connected-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.drive-avatar-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sp-accent);
+  color: #050505;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.drive-connected-title {
+  font-size: 12.5px;
+  color: var(--sp-white);
+}
+
+.drive-connected-sub {
+  font-size: 11.5px;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+
+.modal-box.modal-wide {
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
 .drive-stats-bar {
   display: flex;
   align-items: center;

@@ -575,86 +575,132 @@
   <!-- MODAL 4: GOOGLE DRIVE & ALMACENAMIENTO EN LA NUBE -->
   <div id="modalDrive" class="modal-backdrop hidden">
     <div class="modal-box modal-wide">
-      <h3>☁️ Google Drive & Almacenamiento Musical</h3>
+      <h3>☁️ Google Drive & Organización Musical</h3>
       <p class="modal-hint">
-        Elige si quieres descargar tus canciones localmente en tu PC (para escuchar sin internet) o conectar tu cuenta de <strong>Google Drive</strong> para que la música no ocupe espacio en tu computadora.
+        Conecta primero tu cuenta de <strong>Google Drive</strong>. SSpotify creará automáticamente una carpeta dedicada para guardar y organizar todas tus canciones ahí sin ocupar espacio en tu PC.
       </p>
 
       <!-- ADVERTENCIA CLARA SOBRE CONEXIÓN A INTERNET -->
       <div class="drive-warning-alert">
         <span class="drive-warn-icon">⚠️</span>
         <div>
-          <strong>Advertencia importante:</strong> Con el modo <strong>Google Drive / Nube</strong> no ocuparás espacio en tu disco duro (0 MB en PC), pero <strong>necesitarás conexión a internet</strong> para poder reproducir la música. Siempre puedes alternar entre ambos modos cuando quieras.
+          <strong>Advertencia importante:</strong> Con el modo <strong>Google Drive / Nube</strong> ahorras espacio en tu computadora, pero <strong>necesitarás conexión a internet</strong> para reproducir esa música. Siempre puedes cambiar entre Drive y Descarga Local cuando quieras.
         </div>
       </div>
 
-      <!-- SELECTOR DE MODO PRINCIPAL -->
-      <div class="drive-mode-cards">
-        <button type="button" class="drive-mode-card active" id="cardModeLocal" data-mode="local">
-          <div class="drive-mode-card-top">
-            <span class="drive-mode-emoji">💾</span>
-            <span class="drive-mode-badge">Sin internet</span>
-          </div>
-          <h4>Descarga Local (En tu PC)</h4>
-          <p>Guarda los archivos MP3 en tu computadora. Funciona 100% offline sin depender de internet.</p>
-        </button>
+      <!-- PASO 1: CONECTAR PRIMERO CUENTA DE GOOGLE DRIVE -->
+      <div class="drive-account-step" id="driveAccountStepBox">
+        <div class="drive-step-header">
+          <span class="drive-step-num">PASO 1</span>
+          <h4>Cuenta de Google Drive (Requerido para usar Drive)</h4>
+        </div>
 
-        <button type="button" class="drive-mode-card" id="cardModeDrive" data-mode="drive">
-          <div class="drive-mode-card-top">
-            <span class="drive-mode-emoji">☁️</span>
-            <span class="drive-mode-badge badge-cloud">Ahorra espacio • Requiere Internet</span>
+        <!-- Vista cuando aún NO hay cuenta conectada -->
+        <div id="driveNotConnectedBox" class="drive-connect-form">
+          <div class="modal-inline-row">
+            <input type="email" id="driveAccountInput" placeholder="Ingresa tu correo de Google Drive (ej: tucorreo@gmail.com)..." />
+            <button type="button" class="sp-btn-green" id="btnQuickConnectAccount">Vincular cuenta</button>
           </div>
-          <h4>Google Drive / Nube (0 MB en PC)</h4>
-          <p>Guarda y reproduce tu música directo desde Google Drive / Nube sin gastar espacio en tu PC.</p>
-        </button>
+          <div class="drive-login-alt">
+            <span>¿Prefieres iniciar sesión directo en Google?</span>
+            <button type="button" class="sp-btn-subtle" id="btnLoginGoogleWindow">🌐 Iniciar sesión con Google Drive</button>
+          </div>
+        </div>
+
+        <!-- Vista cuando YA hay una cuenta conectada -->
+        <div id="driveConnectedBox" class="drive-connected-card hidden">
+          <div class="drive-connected-left">
+            <div class="drive-avatar-badge" id="driveConnectedAvatar">G</div>
+            <div>
+              <div class="drive-connected-title">
+                Cuenta conectada: <strong id="driveConnectedEmailText">usuario@gmail.com</strong>
+              </div>
+              <div class="drive-connected-sub">
+                📁 Carpeta organizada: <strong id="driveActiveFolderBadge">Google Drive / SSpotify_Musica</strong>
+              </div>
+            </div>
+          </div>
+          <button type="button" class="sp-jam-leave-btn" id="btnDisconnectDriveAccount">Cambiar cuenta</button>
+        </div>
       </div>
 
-      <div class="modal-divider"></div>
-
-      <!-- CONFIGURACIÓN DE CUENTA GOOGLE DRIVE -->
+      <!-- PASO 2: CARPETA AUTOMÁTICA ORGANIZADA PARA TODAS LAS MÚSICAS -->
       <div class="modal-section">
-        <h4>Conectar tu Cuenta de Google Drive</h4>
+        <div class="drive-step-header">
+          <span class="drive-step-num">PASO 2</span>
+          <h4>Carpeta automática para organizar todas tus músicas</h4>
+        </div>
         <div class="drive-config-grid">
           <div class="modal-pl-inputs">
-            <label class="modal-label">Correo o nombre de tu cuenta de Google Drive</label>
-            <input type="text" id="driveAccountInput" placeholder="ej: tu.cuenta@gmail.com (Modo Nube 0 MB activo al instante)" />
-          </div>
-
-          <div class="modal-pl-inputs">
-            <label class="modal-label">Carpeta de Google Drive en tu PC (Opcional - si usas Google Drive Desktop)</label>
+            <label class="modal-label">Nombre de la carpeta que SSpotify creará automáticamente en tu Drive</label>
             <div class="modal-inline-row">
-              <input type="text" id="driveFolderInput" placeholder="ej: G:\Mi unidad\SSpotify (Vacío = Streaming Nube 0 MB)" />
-              <button type="button" class="sp-btn-subtle" id="btnPickDriveFolder">Elegir carpeta</button>
+              <input type="text" id="driveSubfolderInput" value="SSpotify_Musica" placeholder="SSpotify_Musica" />
+              <button type="button" class="sp-btn-subtle" id="btnOpenOrganizedDriveFolder" title="Abrir la carpeta donde se guardan todas las músicas">
+                📂 Ver carpeta
+              </button>
             </div>
           </div>
 
           <div class="modal-pl-inputs">
-            <label class="modal-label">Token de API Google Drive (Opcional - para subir el archivo .mp3 directo a tu Drive web)</label>
+            <label class="modal-label">Unidad de Google Drive en tu PC (Opcional — se creará la carpeta adentro automáticamente)</label>
             <div class="modal-inline-row">
-              <input type="password" id="driveTokenInput" placeholder="Pegar Access Token OAuth de Google Drive (Opcional)..." />
-              <button type="button" class="sp-btn-subtle" id="btnGetDriveTokenHelper" title="Abrir Google OAuth para generar token">Obtener Token</button>
+              <input type="text" id="driveFolderInput" placeholder="ej: G:\Mi unidad (Vacío = Nube Directa 0 MB en PC)" />
+              <button type="button" class="sp-btn-subtle" id="btnPickDriveFolder">Elegir unidad</button>
+            </div>
+          </div>
+
+          <div class="modal-pl-inputs">
+            <label class="modal-label">Token OAuth de Google Drive API (Opcional — sube el MP3 directo a la carpeta en tu Drive web)</label>
+            <div class="modal-inline-row">
+              <input type="password" id="driveTokenInput" placeholder="Token OAuth de Google Drive (Opcional)..." />
+              <button type="button" class="sp-btn-subtle" id="btnGetDriveTokenHelper">Obtener Token</button>
             </div>
           </div>
         </div>
       </div>
 
-      <div class="modal-divider"></div>
+      <!-- PASO 3: ELEGIR MODO DE DESCARGA -->
+      <div class="modal-section">
+        <div class="drive-step-header">
+          <span class="drive-step-num">PASO 3</span>
+          <h4>Modo de Almacenamiento Activo</h4>
+        </div>
+        <div class="drive-mode-cards">
+          <button type="button" class="drive-mode-card active" id="cardModeLocal" data-mode="local">
+            <div class="drive-mode-card-top">
+              <span class="drive-mode-emoji">💾</span>
+              <span class="drive-mode-badge">Sin internet</span>
+            </div>
+            <h4>Descarga Local (En tu PC)</h4>
+            <p>Guarda los MP3 en tu computadora. Funciona 100% offline sin depender de internet.</p>
+          </button>
+
+          <button type="button" class="drive-mode-card" id="cardModeDrive" data-mode="drive">
+            <div class="drive-mode-card-top">
+              <span class="drive-mode-emoji">☁️</span>
+              <span class="drive-mode-badge badge-cloud">Carpeta Drive • Requiere Internet</span>
+            </div>
+            <h4>Google Drive (Carpeta Organizada)</h4>
+            <p>Guarda todas las canciones en tu carpeta de Google Drive sin gastar espacio en tu PC.</p>
+          </button>
+        </div>
+      </div>
 
       <!-- ESTADÍSTICAS DE ESPACIO Y LIBERADOR DE ESPACIO -->
       <div class="drive-stats-bar">
         <div class="drive-stats-info">
-          <span>💾 En tu PC: <strong id="statLocalTracks">0</strong> canciones (<strong id="statLocalMB">0.0 MB</strong>)</span>
+          <span>💾 En PC: <strong id="statLocalTracks">0</strong> (<strong id="statLocalMB">0.0 MB</strong>)</span>
           <span>•</span>
-          <span>☁️ En Google Drive: <strong id="statDriveTracks">0</strong> canciones</span>
+          <span>☁️ En carpeta Drive: <strong id="statDriveTracks">0</strong> canciones</span>
         </div>
-        <button type="button" class="sp-btn-subtle" id="btnFreeAllLocalSpace" title="Pasa tus canciones locales a modo Google Drive y borra los MP3 de tu PC para liberar espacio">
-          ☁️ Pasar música local a Drive y liberar espacio
+        <button type="button" class="sp-btn-subtle" id="btnFreeAllLocalSpace" title="Mueve tus canciones locales a la carpeta de Google Drive y libera el espacio en tu PC">
+          ☁️ Mover música local a la carpeta de Drive
         </button>
       </div>
 
       <div class="modal-actions">
-        <button class="sp-btn-subtle" id="btnCloseDriveModal">Cancelar</button>
-        <button class="sp-btn-green" id="btnSaveDriveSettings">Guardar configuración</button>
+        <button class="sp-btn-subtle" id="btnCloseDriveModal">Cerrar</button>
+        <button class="sp-btn-green" id="btnSaveDriveSettings">Guardar y organizar carpeta</button>
       </div>
     </div>
   </div>

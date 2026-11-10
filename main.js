@@ -108,11 +108,18 @@ function loadLibrary(forceDisk = false) {
         githubBranch: 'main',
         storageMode: 'local', // 'local' | 'drive'
         driveFolder: '',
+        driveSubfolderName: 'SSpotify_Musica',
+        driveApiFolderId: '',
         driveAccessToken: '',
         driveAccountName: ''
       };
     }
     if (!data.settings.storageMode) data.settings.storageMode = 'local';
+    if (!data.settings.driveSubfolderName) data.settings.driveSubfolderName = 'SSpotify_Musica';
+    // Si está en modo drive pero aún no vinculó ninguna cuenta, volver a local hasta que vincule una
+    if (data.settings.storageMode === 'drive' && !data.settings.driveAccountName) {
+      data.settings.storageMode = 'local';
+    }
     if (!data.profile) {
       data.profile = {
         id: 'SSP-' + Math.random().toString(36).substring(2, 6).toUpperCase(),
@@ -452,17 +459,98 @@ async function downloadCoverImage(url, trackId) {
 let activeDownloadProcess = null;
 let cancelQueueRequested = false;
 
-// Subir archivo MP3 a la cuenta de Google Drive del usuario vía REST API multipart
-function uploadMp3ToGoogleDriveApi(filePath, fileName, accessToken) {
-  return new Promise((resolve, reject) => {
+function detectInstalledGoogleDriveRoot() {
+  const candidates = [
+    'G:\\Mi unidad',
+    'G:\\My Drive',
+    'H:\\Mi unidad',
+    'H:\\My Drive',
+    path.join(os.homedir(), 'Google Drive'),
+    path.join(os.homedir(), 'Mi unidad')
+  ];
+  for (const c of candidates) {
+    try {
+      if (fs.existsSync(c)) return c;
+    } catch {}
+  }
+  return '';
+}
+
+function getOrganizedDriveFolderPath(settings) {
+  const subfolder = sanitizeFilename(settings?.driveSubfolderName || 'SSpotify_Musica');
+  const baseFolder = (settings?.driveFolder || '').trim();
+  if (!baseFolder) return '';
+
+  const baseName = path.basename(baseFolder);
+  const fullPath =
+    baseName.toLowerCase() === subfolder.toLowerCase()
+      ? baseFolder
+      : path.join(baseFolder, subfolder);
+
+  try {
+    if (!fs.existsSync(fullPath)) {
+      fs.mkdirSync(fullPath, { recursive: true });
+    }
+  } catch {}
+  return fullPath;
+}
+
+// Crear carpeta organizada en Google Drive vía REST API v3
+function ensureGoogleDriveApiFolder(folderName, accessToken, cachedFolderId) {
+  return new Promise((resolve) => {
+    if (!accessToken) return resolve('');
+    if (cachedFolderId) return resolve(cachedFolderId);
+
+    const body = JSON.stringify({
+      name: folderName || 'SSpotify_Musica',
+      mimeType: 'application/vnd.google-apps.folder'
+    });
+
+    const req = https.request(
+      'https://www.googleapis.com/drive/v3/files?fields=id,name',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken.trim()}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'Content-Length': Buffer.byteLength(body)
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c.toString('utf8')));
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              const parsed = JSON.parse(raw);
+              return resolve(parsed.id || '');
+            } catch {}
+          }
+          resolve('');
+        });
+      }
+    );
+    req.on('error', () => resolve(''));
+    req.write(body);
+    req.end();
+  });
+}
+
+// Subir archivo MP3 dentro de la carpeta organizada en la cuenta de Google Drive del usuario
+function uploadMp3ToGoogleDriveApi(filePath, fileName, accessToken, parentFolderId) {
+  return new Promise((resolve) => {
     if (!accessToken || !fs.existsSync(filePath)) {
       return resolve(null);
     }
     const boundary = '-------SSpotifyDriveBoundary' + Date.now();
-    const metadata = JSON.stringify({
+    const metaObj = {
       name: fileName,
       mimeType: 'audio/mpeg'
-    });
+    };
+    if (parentFolderId) {
+      metaObj.parents = [parentFolderId];
+    }
+    const metadata = JSON.stringify(metaObj);
     const fileContent = fs.readFileSync(filePath);
 
     const header = Buffer.from(
@@ -506,8 +594,14 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
   await ensureYtDlp(sendEvent);
   const lib = loadLibrary();
   const mode = targetStorageMode || lib.settings?.storageMode || 'local';
-  const driveFolder = lib.settings?.driveFolder || '';
+  const driveAccount = (lib.settings?.driveAccountName || '').trim();
+  const driveSubfolder = sanitizeFilename(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
+  const organizedDriveFolder = getOrganizedDriveFolderPath(lib.settings);
   const driveToken = lib.settings?.driveAccessToken || '';
+
+  if (mode === 'drive' && !driveAccount) {
+    throw new Error('Primero debes conectar una cuenta de Google Drive');
+  }
 
   const trackId = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const cleanTitle = sanitizeFilename(
@@ -535,8 +629,8 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
   let finalMp3Path = '';
   let driveFileId = '';
 
-  if (mode === 'drive' && !driveFolder && !driveToken) {
-    // Modo Google Drive / Nube sin ocupar espacio en PC (0 MB usados en disco)
+  if (mode === 'drive' && !organizedDriveFolder && !driveToken) {
+    // Modo Google Drive / Nube sin ocupar espacio en PC (0 MB usados en disco), organizado en la carpeta virtual
     sendEvent({
       type: 'item-progress',
       index,
@@ -544,15 +638,15 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
       title: item.title,
       artist: item.artist,
       percent: 90,
-      stage: 'Vinculando en Nube / Drive (0 MB en PC)...'
+      stage: `Guardando en Drive / ${driveSubfolder} (0 MB en PC)...`
     });
   } else {
     // Si es Local, Carpeta de Google Drive o Subida por API a Google Drive
-    const isTempForApi = mode === 'drive' && driveToken && !driveFolder;
+    const isTempForApi = mode === 'drive' && driveToken && !organizedDriveFolder;
     const outFolder = isTempForApi
       ? os.tmpdir()
-      : mode === 'drive' && driveFolder
-        ? driveFolder
+      : mode === 'drive' && organizedDriveFolder
+        ? organizedDriveFolder
         : lib.settings?.downloadFolder || DOWNLOADS_DIR;
 
     if (!fs.existsSync(outFolder)) {
@@ -606,7 +700,10 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
             title: item.title,
             artist: item.artist,
             percent: 96,
-            stage: mode === 'drive' ? 'Preparando para Google Drive...' : 'Convirtiendo a MP3 (320kbps)...'
+            stage:
+              mode === 'drive'
+                ? `Organizando en carpeta ${driveSubfolder} de Drive...`
+                : 'Convirtiendo a MP3 (320kbps)...'
           });
         }
       });
@@ -640,9 +737,19 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
         title: item.title,
         artist: item.artist,
         percent: 99,
-        stage: 'Subiendo a tu Google Drive y liberando espacio local...'
+        stage: `Subiendo a carpeta "${driveSubfolder}" en tu Google Drive...`
       });
-      driveFileId = (await uploadMp3ToGoogleDriveApi(finalMp3Path, `${cleanTitle}.mp3`, driveToken)) || '';
+      const folderId = await ensureGoogleDriveApiFolder(
+        driveSubfolder,
+        driveToken,
+        lib.settings?.driveApiFolderId
+      );
+      if (folderId && lib.settings) {
+        lib.settings.driveApiFolderId = folderId;
+        saveLibrary(lib);
+      }
+      driveFileId =
+        (await uploadMp3ToGoogleDriveApi(finalMp3Path, `${cleanTitle}.mp3`, driveToken, folderId)) || '';
       try {
         fs.unlinkSync(finalMp3Path);
       } catch {}
@@ -667,6 +774,7 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
     duration: item.duration || 0,
     filePath: finalMp3Path,
     storageMode: mode, // 'local' | 'drive'
+    driveFolderName: mode === 'drive' ? driveSubfolder : '',
     driveFileId: driveFileId || '',
     sourceUrl: item.url || '',
     searchQuery: item.searchQuery || `${item.artist || ''} - ${item.title || cleanTitle} audio`,
@@ -1127,25 +1235,122 @@ const driveStreamUrlCache = new Map();
 ipcMain.handle('drive:saveSettings', async (_event, payload) => {
   const lib = loadLibrary();
   if (!lib.settings) lib.settings = {};
-  if (typeof payload.storageMode === 'string') {
-    lib.settings.storageMode = payload.storageMode === 'drive' ? 'drive' : 'local';
+
+  if (typeof payload.driveAccountName === 'string') {
+    lib.settings.driveAccountName = payload.driveAccountName.trim();
+  }
+  if (typeof payload.driveSubfolderName === 'string') {
+    const cleanSub = sanitizeFilename(payload.driveSubfolderName.trim() || 'SSpotify_Musica');
+    if (cleanSub !== lib.settings.driveSubfolderName) {
+      lib.settings.driveApiFolderId = '';
+    }
+    lib.settings.driveSubfolderName = cleanSub;
   }
   if (typeof payload.driveFolder === 'string') {
     lib.settings.driveFolder = payload.driveFolder.trim();
+  } else if (!lib.settings.driveFolder) {
+    const detected = detectInstalledGoogleDriveRoot();
+    if (detected) lib.settings.driveFolder = detected;
   }
   if (typeof payload.driveAccessToken === 'string') {
     lib.settings.driveAccessToken = payload.driveAccessToken.trim();
   }
-  if (typeof payload.driveAccountName === 'string') {
-    lib.settings.driveAccountName = payload.driveAccountName.trim();
+
+  // Solo permitir activar el modo 'drive' si primero hay una cuenta de Google Drive conectada
+  if (typeof payload.storageMode === 'string') {
+    if (payload.storageMode === 'drive' && !lib.settings.driveAccountName) {
+      lib.settings.storageMode = 'local';
+    } else {
+      lib.settings.storageMode = payload.storageMode === 'drive' ? 'drive' : 'local';
+    }
   }
+
+  // Crear automáticamente la carpeta organizada para todas las músicas
+  let createdFolderPath = '';
+  if (lib.settings.driveFolder) {
+    createdFolderPath = getOrganizedDriveFolderPath(lib.settings);
+  }
+  if (lib.settings.driveAccessToken) {
+    const folderId = await ensureGoogleDriveApiFolder(
+      lib.settings.driveSubfolderName || 'SSpotify_Musica',
+      lib.settings.driveAccessToken,
+      lib.settings.driveApiFolderId
+    );
+    if (folderId) lib.settings.driveApiFolderId = folderId;
+  }
+
+  // Actualizar nombre de carpeta en canciones existentes en Drive
+  const folderLabel = lib.settings.driveSubfolderName || 'SSpotify_Musica';
+  lib.tracks.forEach((t) => {
+    if (t.storageMode === 'drive' && !t.driveFolderName) {
+      t.driveFolderName = folderLabel;
+    }
+  });
+
   saveLibrary(lib);
-  return lib;
+  return {
+    ...lib,
+    organizedFolderPath: createdFolderPath || `Google Drive / ${folderLabel}`
+  };
+});
+
+ipcMain.handle('drive:loginWindow', async () => {
+  return new Promise((resolve) => {
+    const authWin = new BrowserWindow({
+      width: 520,
+      height: 660,
+      parent: mainWindow,
+      modal: true,
+      title: 'Conectar Cuenta de Google Drive — SSpotify',
+      icon: getAppIconPath(),
+      backgroundColor: '#121212',
+      autoHideMenuBar: true,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true
+      }
+    });
+
+    let resolved = false;
+    const finish = (email) => {
+      if (resolved) return;
+      resolved = true;
+      try {
+        if (!authWin.isDestroyed()) authWin.close();
+      } catch {}
+      resolve({ ok: Boolean(email), email: email || '' });
+    };
+
+    const checkPageForEmail = async () => {
+      if (resolved || authWin.isDestroyed()) return;
+      try {
+        const url = authWin.webContents.getURL() || '';
+        if (url.includes('drive.google.com')) {
+          const detectedEmail = await authWin.webContents.executeJavaScript(`
+            (() => {
+              const bodyText = document.body ? document.body.innerHTML : '';
+              const m = bodyText.match(/[a-zA-Z0-9._%+-]+@(?:gmail\\.com|googlemail\\.com|[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
+              return m ? m[0] : '';
+            })()
+          `);
+          if (detectedEmail) {
+            finish(detectedEmail);
+          }
+        }
+      } catch {}
+    };
+
+    authWin.webContents.on('did-navigate', checkPageForEmail);
+    authWin.webContents.on('did-finish-load', checkPageForEmail);
+    authWin.on('closed', () => finish(''));
+
+    authWin.loadURL('https://accounts.google.com/AccountChooser?continue=https://drive.google.com/drive/my-drive');
+  });
 });
 
 ipcMain.handle('drive:pickFolder', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: 'Seleccionar carpeta de Google Drive (ej. G:\\Mi unidad\\SSpotify)',
+    title: 'Seleccionar tu unidad de Google Drive (SSpotify creará adentro la carpeta para tus músicas)',
     properties: ['openDirectory', 'createDirectory']
   });
   if (res.canceled || !res.filePaths.length) return { ok: false };
@@ -1153,9 +1358,21 @@ ipcMain.handle('drive:pickFolder', async () => {
   const lib = loadLibrary();
   if (!lib.settings) lib.settings = {};
   lib.settings.driveFolder = folder;
-  lib.settings.storageMode = 'drive';
+  const organizedPath = getOrganizedDriveFolderPath(lib.settings);
   saveLibrary(lib);
-  return { ok: true, folder, library: lib };
+  return { ok: true, folder, organizedPath, library: lib };
+});
+
+ipcMain.handle('drive:openOrganizedFolder', async () => {
+  const lib = loadLibrary();
+  const organized = getOrganizedDriveFolderPath(lib.settings);
+  if (organized && fs.existsSync(organized)) {
+    shell.openPath(organized);
+    return { ok: true, mode: 'local-drive', path: organized };
+  }
+  const folderName = encodeURIComponent(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
+  shell.openExternal(`https://drive.google.com/drive/search?q=${folderName}`);
+  return { ok: true, mode: 'web-drive' };
 });
 
 ipcMain.handle('drive:openAuthHelper', async () => {
@@ -1187,10 +1404,13 @@ ipcMain.handle('drive:getStorageStats', async () => {
     }
   }
 
+  const organizedPath = getOrganizedDriveFolderPath(lib.settings);
   return {
     localCount,
     driveCount,
-    localMB: (localBytes / (1024 * 1024)).toFixed(1)
+    localMB: (localBytes / (1024 * 1024)).toFixed(1),
+    organizedFolderPath:
+      organizedPath || `Google Drive / ${lib.settings?.driveSubfolderName || 'SSpotify_Musica'}`
   };
 });
 
@@ -1221,7 +1441,7 @@ ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
 
     proc.stdout.on('data', (d) => (stdout += d.toString('utf8')));
     proc.stderr.on('data', (d) => (stderr += d.toString('utf8')));
-    proc.on('close', (code) => {
+    proc.on('close', () => {
       const url = stdout
         .split(/\r?\n/)
         .map((l) => l.trim())
@@ -1244,10 +1464,28 @@ ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
 
 ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
   const lib = loadLibrary();
-  const driveFolder = lib.settings?.driveFolder || '';
+  const driveAccount = (lib.settings?.driveAccountName || '').trim();
+  if (!driveAccount) {
+    return {
+      ok: false,
+      needAccount: true,
+      error: 'Primero debes conectar una cuenta de Google Drive para guardar música ahí.'
+    };
+  }
+
+  const driveSubfolder = sanitizeFilename(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
+  const organizedDriveFolder = getOrganizedDriveFolderPath(lib.settings);
   const driveToken = lib.settings?.driveAccessToken || '';
   let freedBytes = 0;
   let movedCount = 0;
+
+  let apiFolderId = lib.settings?.driveApiFolderId || '';
+  if (driveToken && !apiFolderId) {
+    apiFolderId = await ensureGoogleDriveApiFolder(driveSubfolder, driveToken, '');
+    if (apiFolderId && lib.settings) {
+      lib.settings.driveApiFolderId = apiFolderId;
+    }
+  }
 
   const targets =
     trackId === 'all'
@@ -1261,13 +1499,20 @@ ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
         const fileName = path.basename(t.filePath);
 
         if (driveToken) {
-          const uploadedId = await uploadMp3ToGoogleDriveApi(t.filePath, fileName, driveToken);
+          const uploadedId = await uploadMp3ToGoogleDriveApi(
+            t.filePath,
+            fileName,
+            driveToken,
+            apiFolderId
+          );
           if (uploadedId) t.driveFileId = uploadedId;
         }
 
-        if (driveFolder) {
-          if (!fs.existsSync(driveFolder)) fs.mkdirSync(driveFolder, { recursive: true });
-          const dest = path.join(driveFolder, fileName);
+        if (organizedDriveFolder) {
+          if (!fs.existsSync(organizedDriveFolder)) {
+            fs.mkdirSync(organizedDriveFolder, { recursive: true });
+          }
+          const dest = path.join(organizedDriveFolder, fileName);
           if (path.resolve(t.filePath) !== path.resolve(dest)) {
             fs.copyFileSync(t.filePath, dest);
             fs.unlinkSync(t.filePath);
@@ -1283,6 +1528,7 @@ ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
       } catch {}
     }
     t.storageMode = 'drive';
+    t.driveFolderName = driveSubfolder;
     if (!t.searchQuery) {
       t.searchQuery = `${t.artist || ''} - ${t.title || ''} audio`;
     }
@@ -1294,6 +1540,7 @@ ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
     ok: true,
     movedCount,
     freedMB: (freedBytes / (1024 * 1024)).toFixed(1),
+    folderName: driveSubfolder,
     library: lib
   };
 });
