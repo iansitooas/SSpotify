@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const https = require('https');
 const zlib = require('zlib');
 const { spawn, exec } = require('child_process');
@@ -100,8 +101,18 @@ function loadLibrary(forceDisk = false) {
     if (!data.tracks) data.tracks = [];
     if (!data.playlists) data.playlists = [];
     if (!data.settings) {
-      data.settings = { downloadFolder: DOWNLOADS_DIR, audioQuality: '0', githubRepo: '', githubBranch: 'main' };
+      data.settings = {
+        downloadFolder: DOWNLOADS_DIR,
+        audioQuality: '0',
+        githubRepo: '',
+        githubBranch: 'main',
+        storageMode: 'local', // 'local' | 'drive'
+        driveFolder: '',
+        driveAccessToken: '',
+        driveAccountName: ''
+      };
     }
+    if (!data.settings.storageMode) data.settings.storageMode = 'local';
     if (!data.profile) {
       data.profile = {
         id: 'SSP-' + Math.random().toString(36).substring(2, 6).toUpperCase(),
@@ -109,8 +120,10 @@ function loadLibrary(forceDisk = false) {
         avatarPath: ''
       };
     }
-    // Filter out tracks whose files were manually deleted
-    data.tracks = data.tracks.filter((t) => t.filePath && fs.existsSync(t.filePath));
+    // Keep Drive/Cloud tracks (0 MB local) + Local tracks whose file exists on disk
+    data.tracks = data.tracks.filter(
+      (t) => t.storageMode === 'drive' || (t.filePath && fs.existsSync(t.filePath))
+    );
     libraryCache = data;
     return libraryCache;
   } catch (err) {
@@ -439,13 +452,62 @@ async function downloadCoverImage(url, trackId) {
 let activeDownloadProcess = null;
 let cancelQueueRequested = false;
 
-async function downloadSingleTrack(item, index, total, playlistTargetName, sendEvent) {
+// Subir archivo MP3 a la cuenta de Google Drive del usuario vía REST API multipart
+function uploadMp3ToGoogleDriveApi(filePath, fileName, accessToken) {
+  return new Promise((resolve, reject) => {
+    if (!accessToken || !fs.existsSync(filePath)) {
+      return resolve(null);
+    }
+    const boundary = '-------SSpotifyDriveBoundary' + Date.now();
+    const metadata = JSON.stringify({
+      name: fileName,
+      mimeType: 'audio/mpeg'
+    });
+    const fileContent = fs.readFileSync(filePath);
+
+    const header = Buffer.from(
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n--${boundary}\r\nContent-Type: audio/mpeg\r\n\r\n`,
+      'utf8'
+    );
+    const footer = Buffer.from(`\r\n--${boundary}--`, 'utf8');
+    const body = Buffer.concat([header, fileContent, footer]);
+
+    const req = https.request(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken.trim()}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+          'Content-Length': body.length
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c.toString('utf8')));
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try {
+              const parsed = JSON.parse(raw);
+              return resolve(parsed.id || null);
+            } catch {}
+          }
+          resolve(null);
+        });
+      }
+    );
+    req.on('error', () => resolve(null));
+    req.write(body);
+    req.end();
+  });
+}
+
+async function downloadSingleTrack(item, index, total, playlistTargetName, targetStorageMode, sendEvent) {
   await ensureYtDlp(sendEvent);
   const lib = loadLibrary();
-  const outFolder = lib.settings?.downloadFolder || DOWNLOADS_DIR;
-  if (!fs.existsSync(outFolder)) {
-    fs.mkdirSync(outFolder, { recursive: true });
-  }
+  const mode = targetStorageMode || lib.settings?.storageMode || 'local';
+  const driveFolder = lib.settings?.driveFolder || '';
+  const driveToken = lib.settings?.driveAccessToken || '';
 
   const trackId = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const cleanTitle = sanitizeFilename(
@@ -454,10 +516,9 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, sendE
       : item.title
   );
 
-  const finalMp3Path = path.join(outFolder, `${cleanTitle}.mp3`);
-  const tempOutputTemplate = path.join(outFolder, `${cleanTitle}.%(ext)s`);
-
-  const targetSource = item.url ? item.url : `ytsearch1:${item.searchQuery || `${item.artist} - ${item.title}`}`;
+  const targetSource = item.url
+    ? item.url
+    : `ytsearch1:${item.searchQuery || `${item.artist} - ${item.title}`}`;
 
   sendEvent({
     type: 'item-start',
@@ -468,92 +529,147 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, sendE
     percent: 0
   });
 
-  // Start cover download in parallel with MP3 extraction
+  // Start cover download in parallel
   const coverPromise = downloadCoverImage(item.thumbnail, trackId);
 
-  await new Promise((resolve, reject) => {
-    const args = [
-      '--no-playlist',
-      '--no-check-certificates',
-      '--concurrent-fragments',
-      '4',
-      '-x',
-      '--audio-format',
-      'mp3',
-      '--audio-quality',
-      '0',
-      '--add-metadata',
-      '--newline',
-      '-o',
-      tempOutputTemplate,
-      targetSource
-    ];
+  let finalMp3Path = '';
+  let driveFileId = '';
 
-    const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
-    activeDownloadProcess = proc;
+  if (mode === 'drive' && !driveFolder && !driveToken) {
+    // Modo Google Drive / Nube sin ocupar espacio en PC (0 MB usados en disco)
+    sendEvent({
+      type: 'item-progress',
+      index,
+      total,
+      title: item.title,
+      artist: item.artist,
+      percent: 90,
+      stage: 'Vinculando en Nube / Drive (0 MB en PC)...'
+    });
+  } else {
+    // Si es Local, Carpeta de Google Drive o Subida por API a Google Drive
+    const isTempForApi = mode === 'drive' && driveToken && !driveFolder;
+    const outFolder = isTempForApi
+      ? os.tmpdir()
+      : mode === 'drive' && driveFolder
+        ? driveFolder
+        : lib.settings?.downloadFolder || DOWNLOADS_DIR;
 
-    let stderrLog = '';
+    if (!fs.existsSync(outFolder)) {
+      fs.mkdirSync(outFolder, { recursive: true });
+    }
 
-    proc.stdout.on('data', (chunk) => {
-      const text = chunk.toString('utf8');
-      const match = text.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
-      if (match) {
-        const pct = parseFloat(match[1]);
-        sendEvent({
-          type: 'item-progress',
-          index,
-          total,
-          title: item.title,
-          artist: item.artist,
-          percent: Math.min(95, Math.round(pct))
-        });
-      } else if (text.includes('[ExtractAudio]')) {
-        sendEvent({
-          type: 'item-progress',
-          index,
-          total,
-          title: item.title,
-          artist: item.artist,
-          percent: 98,
-          stage: 'Convirtiendo a MP3 (320kbps)...'
-        });
-      }
+    finalMp3Path = path.join(outFolder, `${cleanTitle}.mp3`);
+    const tempOutputTemplate = path.join(outFolder, `${cleanTitle}.%(ext)s`);
+
+    await new Promise((resolve, reject) => {
+      const args = [
+        '--no-playlist',
+        '--no-check-certificates',
+        '--concurrent-fragments',
+        '4',
+        '-x',
+        '--audio-format',
+        'mp3',
+        '--audio-quality',
+        '0',
+        '--add-metadata',
+        '--newline',
+        '-o',
+        tempOutputTemplate,
+        targetSource
+      ];
+
+      const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
+      activeDownloadProcess = proc;
+
+      let stderrLog = '';
+
+      proc.stdout.on('data', (chunk) => {
+        const text = chunk.toString('utf8');
+        const match = text.match(/\[download\]\s+(\d+(?:\.\d+)?)%/);
+        if (match) {
+          const pct = parseFloat(match[1]);
+          sendEvent({
+            type: 'item-progress',
+            index,
+            total,
+            title: item.title,
+            artist: item.artist,
+            percent: Math.min(92, Math.round(pct))
+          });
+        } else if (text.includes('[ExtractAudio]')) {
+          sendEvent({
+            type: 'item-progress',
+            index,
+            total,
+            title: item.title,
+            artist: item.artist,
+            percent: 96,
+            stage: mode === 'drive' ? 'Preparando para Google Drive...' : 'Convirtiendo a MP3 (320kbps)...'
+          });
+        }
+      });
+
+      proc.stderr.on('data', (chunk) => {
+        stderrLog += chunk.toString('utf8');
+      });
+
+      proc.on('close', (code) => {
+        activeDownloadProcess = null;
+        if (cancelQueueRequested) {
+          return reject(new Error('Descarga cancelada por el usuario'));
+        }
+        if (code !== 0 && !fs.existsSync(finalMp3Path)) {
+          return reject(new Error(stderrLog.trim() || `Error al descargar ${item.title}`));
+        }
+        resolve();
+      });
+
+      proc.on('error', (err) => {
+        activeDownloadProcess = null;
+        reject(err);
+      });
     });
 
-    proc.stderr.on('data', (chunk) => {
-      stderrLog += chunk.toString('utf8');
-    });
-
-    proc.on('close', (code) => {
-      activeDownloadProcess = null;
-      if (cancelQueueRequested) {
-        return reject(new Error('Descarga cancelada por el usuario'));
-      }
-      if (code !== 0 && !fs.existsSync(finalMp3Path)) {
-        return reject(new Error(stderrLog.trim() || `Error al descargar ${item.title}`));
-      }
-      resolve();
-    });
-
-    proc.on('error', (err) => {
-      activeDownloadProcess = null;
-      reject(err);
-    });
-  });
+    if (isTempForApi && fs.existsSync(finalMp3Path)) {
+      sendEvent({
+        type: 'item-progress',
+        index,
+        total,
+        title: item.title,
+        artist: item.artist,
+        percent: 99,
+        stage: 'Subiendo a tu Google Drive y liberando espacio local...'
+      });
+      driveFileId = (await uploadMp3ToGoogleDriveApi(finalMp3Path, `${cleanTitle}.mp3`, driveToken)) || '';
+      try {
+        fs.unlinkSync(finalMp3Path);
+      } catch {}
+      finalMp3Path = '';
+    }
+  }
 
   // Await parallel cover download
   const localCover = await coverPromise;
 
-  // Get exact duration with ffprobe if needed or use item.duration
   const currentLib = loadLibrary();
-  // Avoid duplicate filePath entries
-  const existingIdx = currentLib.tracks.findIndex((t) => t.filePath === finalMp3Path);
+  const existingIdx = currentLib.tracks.findIndex(
+    (t) =>
+      (finalMp3Path && t.filePath === finalMp3Path) ||
+      (t.title.toLowerCase() === (item.title || cleanTitle).toLowerCase() &&
+        t.artist.toLowerCase() === (item.artist || '').toLowerCase())
+  );
   const trackRecord = {
     id: existingIdx >= 0 ? currentLib.tracks[existingIdx].id : trackId,
     title: item.title || cleanTitle,
     artist: item.artist || 'Artista Desconocido',
     duration: item.duration || 0,
     filePath: finalMp3Path,
+    storageMode: mode, // 'local' | 'drive'
+    driveFileId: driveFileId || '',
+    sourceUrl: item.url || '',
+    searchQuery: item.searchQuery || `${item.artist || ''} - ${item.title || cleanTitle} audio`,
     coverPath: localCover || item.thumbnail || '',
     addedAt: Date.now(),
     sourcePlaylist: playlistTargetName || ''
@@ -669,11 +785,11 @@ ipcMain.handle('source:analyze', async (_event, queryOrUrl) => {
 });
 
 ipcMain.handle('download:start', async (event, payload) => {
-  const { items, playlistName } = payload;
+  const { items, playlistName, storageMode } = payload;
   cancelQueueRequested = false;
 
   const sendEvent = (data) => {
-    if (! mainWindow.isDestroyed()) {
+    if (!mainWindow.isDestroyed()) {
       mainWindow.webContents.send('download:progress', data);
     }
   };
@@ -684,7 +800,7 @@ ipcMain.handle('download:start', async (event, payload) => {
   for (let i = 0; i < items.length; i++) {
     if (cancelQueueRequested) break;
     try {
-      const trk = await downloadSingleTrack(items[i], i + 1, items.length, playlistName, sendEvent);
+      const trk = await downloadSingleTrack(items[i], i + 1, items.length, playlistName, storageMode, sendEvent);
       results.push(trk);
     } catch (err) {
       errors.push({ title: items[i].title, error: err.message });
@@ -994,6 +1110,7 @@ ipcMain.handle('folder:importLocalMp3s', async () => {
         artist,
         duration: 0,
         filePath: fp,
+        storageMode: 'local',
         coverPath: '',
         addedAt: Date.now(),
         sourcePlaylist: 'Importados'
@@ -1003,3 +1120,181 @@ ipcMain.handle('folder:importLocalMp3s', async () => {
   saveLibrary(lib);
   return lib;
 });
+
+// ==================== GOOGLE DRIVE & MODO NUBE (AHORRO DE ESPACIO) ====================
+const driveStreamUrlCache = new Map();
+
+ipcMain.handle('drive:saveSettings', async (_event, payload) => {
+  const lib = loadLibrary();
+  if (!lib.settings) lib.settings = {};
+  if (typeof payload.storageMode === 'string') {
+    lib.settings.storageMode = payload.storageMode === 'drive' ? 'drive' : 'local';
+  }
+  if (typeof payload.driveFolder === 'string') {
+    lib.settings.driveFolder = payload.driveFolder.trim();
+  }
+  if (typeof payload.driveAccessToken === 'string') {
+    lib.settings.driveAccessToken = payload.driveAccessToken.trim();
+  }
+  if (typeof payload.driveAccountName === 'string') {
+    lib.settings.driveAccountName = payload.driveAccountName.trim();
+  }
+  saveLibrary(lib);
+  return lib;
+});
+
+ipcMain.handle('drive:pickFolder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Seleccionar carpeta de Google Drive (ej. G:\\Mi unidad\\SSpotify)',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (res.canceled || !res.filePaths.length) return { ok: false };
+  const folder = res.filePaths[0];
+  const lib = loadLibrary();
+  if (!lib.settings) lib.settings = {};
+  lib.settings.driveFolder = folder;
+  lib.settings.storageMode = 'drive';
+  saveLibrary(lib);
+  return { ok: true, folder, library: lib };
+});
+
+ipcMain.handle('drive:openAuthHelper', async () => {
+  shell.openExternal(
+    'https://developers.google.com/oauthplayground/#step1&apisSelect=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file&url=https%3A%2F%2Fwww.googleapis.com%2F&content_type=application%2Fjson&http_method=GET&useDefaultOauthCred=unchecked'
+  );
+  return { ok: true };
+});
+
+ipcMain.handle('drive:getStorageStats', async () => {
+  const lib = loadLibrary();
+  let localBytes = 0;
+  let localCount = 0;
+  let driveCount = 0;
+
+  for (const t of lib.tracks) {
+    if (t.storageMode === 'drive' && (!t.filePath || !fs.existsSync(t.filePath))) {
+      driveCount++;
+    } else if (t.filePath && fs.existsSync(t.filePath)) {
+      if (t.storageMode === 'drive') {
+        driveCount++;
+      } else {
+        localCount++;
+        try {
+          const st = fs.statSync(t.filePath);
+          localBytes += st.size;
+        } catch {}
+      }
+    }
+  }
+
+  return {
+    localCount,
+    driveCount,
+    localMB: (localBytes / (1024 * 1024)).toFixed(1)
+  };
+});
+
+ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
+  if (!track) return { ok: false, error: 'Canción inválida' };
+
+  // Si tiene archivo en carpeta de Google Drive montada localmente, reproducir directo
+  if (track.filePath && fs.existsSync(track.filePath)) {
+    return { ok: true, streamUrl: '', localFilePath: track.filePath };
+  }
+
+  const cacheKey = track.id || `${track.artist}-${track.title}`;
+  const cached = driveStreamUrlCache.get(cacheKey);
+  if (cached && Date.now() - cached.time < 25 * 60 * 1000) {
+    return { ok: true, streamUrl: cached.url };
+  }
+
+  await ensureYtDlp(() => {});
+  const query = track.sourceUrl
+    ? track.sourceUrl
+    : `ytsearch1:${track.searchQuery || `${track.artist || ''} - ${track.title || ''} audio`}`;
+
+  return new Promise((resolve) => {
+    const args = ['-g', '-f', 'bestaudio', '--no-playlist', '--no-check-certificates', query];
+    const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+
+    proc.stdout.on('data', (d) => (stdout += d.toString('utf8')));
+    proc.stderr.on('data', (d) => (stderr += d.toString('utf8')));
+    proc.on('close', (code) => {
+      const url = stdout
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l.startsWith('http'));
+      if (url) {
+        driveStreamUrlCache.set(cacheKey, { url, time: Date.now() });
+        resolve({ ok: true, streamUrl: url });
+      } else {
+        resolve({
+          ok: false,
+          error: stderr.trim() || 'No se pudo conectar con Google Drive / Nube. Verifica tu conexión a internet.'
+        });
+      }
+    });
+    proc.on('error', (err) => {
+      resolve({ ok: false, error: err.message });
+    });
+  });
+});
+
+ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
+  const lib = loadLibrary();
+  const driveFolder = lib.settings?.driveFolder || '';
+  const driveToken = lib.settings?.driveAccessToken || '';
+  let freedBytes = 0;
+  let movedCount = 0;
+
+  const targets =
+    trackId === 'all'
+      ? lib.tracks.filter((t) => t.storageMode !== 'drive' && t.filePath && fs.existsSync(t.filePath))
+      : lib.tracks.filter((t) => t.id === trackId);
+
+  for (const t of targets) {
+    if (t.filePath && fs.existsSync(t.filePath)) {
+      try {
+        const st = fs.statSync(t.filePath);
+        const fileName = path.basename(t.filePath);
+
+        if (driveToken) {
+          const uploadedId = await uploadMp3ToGoogleDriveApi(t.filePath, fileName, driveToken);
+          if (uploadedId) t.driveFileId = uploadedId;
+        }
+
+        if (driveFolder) {
+          if (!fs.existsSync(driveFolder)) fs.mkdirSync(driveFolder, { recursive: true });
+          const dest = path.join(driveFolder, fileName);
+          if (path.resolve(t.filePath) !== path.resolve(dest)) {
+            fs.copyFileSync(t.filePath, dest);
+            fs.unlinkSync(t.filePath);
+            t.filePath = dest;
+          }
+        } else {
+          // Modo Nube / Drive 0 MB: liberar completamente el archivo del disco local
+          fs.unlinkSync(t.filePath);
+          t.filePath = '';
+        }
+
+        freedBytes += st.size;
+      } catch {}
+    }
+    t.storageMode = 'drive';
+    if (!t.searchQuery) {
+      t.searchQuery = `${t.artist || ''} - ${t.title || ''} audio`;
+    }
+    movedCount++;
+  }
+
+  saveLibrary(lib);
+  return {
+    ok: true,
+    movedCount,
+    freedMB: (freedBytes / (1024 * 1024)).toFixed(1),
+    library: lib
+  };
+});
+

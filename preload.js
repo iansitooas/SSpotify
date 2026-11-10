@@ -23,6 +23,12 @@ contextBridge.exposeInMainWorld('soundVault', {
   openDownloadsFolder: () => ipcRenderer.invoke('folder:openDownloads'),
   showInExplorer: (filePath) => ipcRenderer.invoke('folder:showInExplorer', filePath),
   importLocalMp3s: () => ipcRenderer.invoke('folder:importLocalMp3s'),
+  saveDriveSettings: (data) => ipcRenderer.invoke('drive:saveSettings', data),
+  pickDriveFolder: () => ipcRenderer.invoke('drive:pickFolder'),
+  openDriveAuthHelper: () => ipcRenderer.invoke('drive:openAuthHelper'),
+  getStorageStats: () => ipcRenderer.invoke('drive:getStorageStats'),
+  resolveDriveStreamUrl: (track) => ipcRenderer.invoke('drive:resolveStreamUrl', track),
+  freeLocalSpace: (data) => ipcRenderer.invoke('drive:freeLocalSpace', data),
   onDownloadProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('download:progress', handler);
