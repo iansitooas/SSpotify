@@ -1082,6 +1082,8 @@ function getLocalVersion() {
   }
 }
 
+const RUNNING_APP_VERSION = getLocalVersion();
+
 async function downloadRepoFiles(repo, branch) {
   const filesToUpdate = ['package.json', 'main.js', 'preload.js', 'index.html', 'renderer.js', 'styles.css'];
   for (const file of filesToUpdate) {
@@ -1094,7 +1096,8 @@ async function downloadRepoFiles(repo, branch) {
 ipcMain.handle('updater:getInfo', async () => {
   const lib = loadLibrary();
   return {
-    version: getLocalVersion(),
+    version: RUNNING_APP_VERSION,
+    diskVersion: getLocalVersion(),
     githubRepo: normalizeGithubRepo(lib.settings?.githubRepo),
     githubBranch: lib.settings?.githubBranch || 'main'
   };
@@ -1104,7 +1107,8 @@ ipcMain.handle('updater:check', async () => {
   const lib = loadLibrary();
   const repo = normalizeGithubRepo(lib.settings?.githubRepo);
   const branch = lib.settings?.githubBranch || 'main';
-  const localVersion = getLocalVersion();
+  const localVersion = RUNNING_APP_VERSION;
+  const diskVersion = getLocalVersion();
 
   try {
     const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/package.json?t=${Date.now()}`;
@@ -1113,7 +1117,7 @@ ipcMain.handle('updater:check', async () => {
     const remoteVersion = remotePkg.version || '1.0.0';
     const hasUpdate = remoteVersion !== localVersion;
     if (hasUpdate) {
-      // Descargar automáticamente la actualización en segundo plano
+      // Descargar automáticamente la actualización
       await downloadRepoFiles(repo, branch);
     }
     return {
@@ -1125,6 +1129,16 @@ ipcMain.handle('updater:check', async () => {
       branch
     };
   } catch (err) {
+    if (diskVersion !== localVersion) {
+      return {
+        ok: true,
+        localVersion,
+        remoteVersion: diskVersion,
+        hasUpdate: true,
+        repo,
+        branch
+      };
+    }
     return {
       ok: false,
       error: `Sin cambios pendientes (${err.message})`
@@ -1142,6 +1156,14 @@ ipcMain.handle('updater:apply', async () => {
   } catch (err) {
     return { ok: false, error: `Error al descargar actualización: ${err.message}` };
   }
+});
+
+ipcMain.handle('updater:restartApp', async () => {
+  setTimeout(() => {
+    app.relaunch();
+    app.exit(0);
+  }, 150);
+  return { ok: true };
 });
 
 ipcMain.handle('playlist:delete', async (_event, playlistId) => {

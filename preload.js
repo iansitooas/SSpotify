@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('soundVault', {
   saveUpdaterConfig: (data) => ipcRenderer.invoke('updater:saveConfig', data),
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   applyUpdate: () => ipcRenderer.invoke('updater:apply'),
+  restartApp: () => ipcRenderer.invoke('updater:restartApp'),
   pushUpdateToGithub: (data) => ipcRenderer.invoke('updater:pushToGithub', data),
   openDownloadsFolder: () => ipcRenderer.invoke('folder:openDownloads'),
   showInExplorer: (filePath) => ipcRenderer.invoke('folder:showInExplorer', filePath),

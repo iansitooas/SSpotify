@@ -1092,12 +1092,12 @@ function handleIncomingJamMessage(msg) {
   }
 }
 
-// ==================== GITHUB AUTO-UPDATER (100% AUTOMÁTICO) ====================
+// ==================== GITHUB AUTO-UPDATER (100% AUTOMÁTICO CON REINICIO) ====================
 const updateAvailableBanner = document.getElementById('updateAvailableBanner');
 const updateBannerText = document.getElementById('updateBannerText');
 const appVersionBadge = document.getElementById('appVersionBadge');
 
-async function loadUpdaterMetadata(silentCheck = false) {
+async function loadUpdaterMetadata(silentCheck = false, restartIfUpdated = false) {
   const info = await window.soundVault.getUpdaterInfo();
   if (appVersionBadge) appVersionBadge.textContent = `v${info.version}`;
 
@@ -1105,22 +1105,35 @@ async function loadUpdaterMetadata(silentCheck = false) {
   if (res.ok && res.hasUpdate) {
     updateBannerText.textContent = `¡Nueva actualización v${res.remoteVersion} descargada y lista!`;
     updateAvailableBanner.classList.remove('hidden');
-    if (!silentCheck) {
+    if (restartIfUpdated) {
+      showToast(`¡Actualización v${res.remoteVersion} descargada! Reiniciando SSpotify...`);
+      setTimeout(() => {
+        window.soundVault.restartApp();
+      }, 900);
+    } else if (!silentCheck) {
       showToast(`Actualización v${res.remoteVersion} lista para aplicar`);
     }
   } else if (!silentCheck) {
-    showToast(`SSpotify está en la última versión (v${info.version})`);
+    showToast(`SSpotify ya está en la última versión (v${info.version})`);
   }
 }
 
 document.getElementById('btnOpenUpdaterModal')?.addEventListener('click', () => {
-  showToast('Buscando actualizaciones...');
-  loadUpdaterMetadata(false);
+  showToast('Buscando y descargando actualizaciones...');
+  loadUpdaterMetadata(false, true);
 });
 
-document.getElementById('btnInstallUpdateNow')?.addEventListener('click', () => {
-  showToast('Aplicando actualización y recargando SSpotify...');
-  setTimeout(() => window.location.reload(), 600);
+document.getElementById('btnInstallUpdateNow')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnInstallUpdateNow');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Descargando y reiniciando...';
+  }
+  showToast('Descargando actualización y reiniciando SSpotify...');
+  await window.soundVault.applyUpdate();
+  setTimeout(() => {
+    window.soundVault.restartApp();
+  }, 600);
 });
 
 // Comprobar actualizaciones automáticamente cada 2 minutos en segundo plano
