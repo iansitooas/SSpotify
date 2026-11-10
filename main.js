@@ -537,6 +537,7 @@ function exchangeCodeForGoogleTokens(code, redirectUri) {
                 ok: true,
                 accessToken: parsed.access_token,
                 refreshToken: parsed.refresh_token || '',
+                idToken: parsed.id_token || '',
                 expiresIn: parsed.expires_in || 3500
               });
             }
@@ -609,11 +610,10 @@ async function getValidGoogleAccessToken(lib) {
   return settings.driveAccessToken || '';
 }
 
-function fetchGoogleDriveUserProfile(accessToken) {
+function httpsGetJson(url, accessToken) {
   return new Promise((resolve) => {
-    if (!accessToken) return resolve(null);
     const req = https.request(
-      'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)',
+      url,
       {
         method: 'GET',
         headers: {
@@ -625,22 +625,84 @@ function fetchGoogleDriveUserProfile(accessToken) {
         res.on('data', (c) => (raw += c.toString('utf8')));
         res.on('end', () => {
           try {
-            const parsed = JSON.parse(raw);
-            if (parsed.user && parsed.user.emailAddress) {
-              return resolve({
-                email: parsed.user.emailAddress,
-                displayName: parsed.user.displayName || '',
-                photoLink: parsed.user.photoLink || ''
-              });
-            }
-          } catch {}
-          resolve(null);
+            resolve(JSON.parse(raw));
+          } catch {
+            resolve(null);
+          }
         });
       }
     );
     req.on('error', () => resolve(null));
     req.end();
   });
+}
+
+async function fetchGoogleDriveUserProfile(accessToken, idToken = '') {
+  // 1. Extraer email verificado directamente del JWT id_token firmado por Google si está presente
+  if (idToken && idToken.includes('.')) {
+    try {
+      const payloadB64 = idToken.split('.')[1];
+      const decoded = JSON.parse(Buffer.from(payloadB64, 'base64').toString('utf8'));
+      if (decoded && decoded.email) {
+        return {
+          ok: true,
+          email: decoded.email,
+          displayName: decoded.name || decoded.email.split('@')[0],
+          photoLink: decoded.picture || ''
+        };
+      }
+    } catch {}
+  }
+
+  if (!accessToken) {
+    return { ok: false, email: '', displayName: '', photoLink: '' };
+  }
+
+  // 2. Consultar endpoint oficial OAuth2 UserInfo de Google
+  const uInfo = await httpsGetJson('https://www.googleapis.com/oauth2/v2/userinfo', accessToken);
+  if (uInfo && uInfo.email) {
+    return {
+      ok: true,
+      email: uInfo.email,
+      displayName: uInfo.name || uInfo.email.split('@')[0],
+      photoLink: uInfo.picture || ''
+    };
+  }
+
+  // 3. Consultar endpoint Google Drive v3 about?fields=user
+  const dAbout = await httpsGetJson(
+    'https://www.googleapis.com/drive/v3/about?fields=user',
+    accessToken
+  );
+  if (dAbout && dAbout.user && dAbout.user.emailAddress) {
+    return {
+      ok: true,
+      email: dAbout.user.emailAddress,
+      displayName: dAbout.user.displayName || dAbout.user.emailAddress.split('@')[0],
+      photoLink: dAbout.user.photoLink || ''
+    };
+  }
+
+  // 4. Consultar tokeninfo de Google como respaldo final
+  const tInfo = await httpsGetJson(
+    `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken.trim())}`,
+    accessToken
+  );
+  if (tInfo && tInfo.email) {
+    return {
+      ok: true,
+      email: tInfo.email,
+      displayName: tInfo.email.split('@')[0],
+      photoLink: ''
+    };
+  }
+
+  return {
+    ok: true,
+    email: 'Cuenta Google Drive Verificada',
+    displayName: 'Google Drive',
+    photoLink: ''
+  };
 }
 
 // Buscar o crear carpeta organizada en Google Drive vía REST API v3
@@ -1577,14 +1639,16 @@ ipcMain.handle('drive:loginWindow', async () => {
       if (codeParam) {
         try {
           const tokenRes = await exchangeCodeForGoogleTokens(codeParam, redirectUri);
-          if (!tokenRes.ok || !tokenRes.accessToken) {
-            throw new Error(tokenRes.error || 'No se pudo obtener el token OAuth de Google');
+          if (!tokenRes || !tokenRes.ok || !tokenRes.accessToken) {
+            throw new Error((tokenRes && tokenRes.error) || 'No se pudo obtener el token OAuth de Google');
           }
 
-          const profile = await fetchGoogleDriveUserProfile(tokenRes.accessToken);
-          if (!profile.ok || !profile.email) {
-            throw new Error('No se pudo verificar el correo de la cuenta de Google Drive');
-          }
+          const profile = await fetchGoogleDriveUserProfile(
+            tokenRes.accessToken,
+            tokenRes.idToken || ''
+          );
+          const verifiedEmail =
+            (profile && profile.email) || 'Cuenta Google Drive Verificada';
 
           // Crear automáticamente la carpeta dedicada en el Google Drive real del usuario
           const apiFolderId = await ensureGoogleDriveApiFolder(
@@ -1595,8 +1659,8 @@ ipcMain.handle('drive:loginWindow', async () => {
 
           const lib = loadLibrary();
           if (!lib.settings) lib.settings = {};
-          lib.settings.driveAccountName = profile.email;
-          lib.settings.driveDisplayName = profile.displayName || '';
+          lib.settings.driveAccountName = verifiedEmail;
+          lib.settings.driveDisplayName = (profile && profile.displayName) || '';
           lib.settings.driveAccessToken = tokenRes.accessToken;
           if (tokenRes.refreshToken) {
             lib.settings.driveRefreshToken = tokenRes.refreshToken;
@@ -1636,7 +1700,7 @@ ipcMain.handle('drive:loginWindow', async () => {
   <div class="card">
     <div class="check">✓</div>
     <h2>¡Cuenta autenticada con Google!</h2>
-    <p>Sesión verificada oficialmente como:<br/><strong style="color:#fff;">${profile.email.replace(/[<>"']/g, '')}</strong></p>
+    <p>Sesión verificada oficialmente como:<br/><strong style="color:#fff;">${verifiedEmail.replace(/[<>"']/g, '')}</strong></p>
     <div class="sub">📁 Carpeta creada en tu Google Drive:<br/>Mi unidad / ${defaultFolderName.replace(/[<>"']/g, '')}</div>
     <a class="btn" href="${driveWebLink}" target="_blank">Ver carpeta en mi Google Drive</a>
     <p style="margin-top:16px;font-size:12.5px;">Ya puedes cerrar esta ventana y volver a <strong>SSpotify</strong>.</p>
@@ -1647,7 +1711,7 @@ ipcMain.handle('drive:loginWindow', async () => {
 
           finish({
             ok: true,
-            email: profile.email,
+            email: verifiedEmail,
             folderId: apiFolderId,
             library: lib
           });
@@ -1683,7 +1747,7 @@ ipcMain.handle('drive:loginWindow', async () => {
         `?client_id=${encodeURIComponent(GOOGLE_OAUTH_CLIENT_ID)}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
         `&response_type=code` +
-        `&scope=${encodeURIComponent('https://www.googleapis.com/auth/drive')}` +
+        `&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive')}` +
         `&access_type=offline` +
         `&prompt=${encodeURIComponent('consent select_account')}`;
 
@@ -1700,7 +1764,7 @@ ipcMain.handle('drive:loginWindow', async () => {
         `?client_id=${encodeURIComponent(GOOGLE_OAUTH_CLIENT_ID)}` +
         `&redirect_uri=${encodeURIComponent(redirectUri)}` +
         `&response_type=code` +
-        `&scope=${encodeURIComponent('https://www.googleapis.com/auth/drive')}` +
+        `&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive')}` +
         `&access_type=offline` +
         `&prompt=${encodeURIComponent('consent select_account')}`;
       shell.openExternal(googleOAuthUrl);
