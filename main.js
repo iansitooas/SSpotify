@@ -1996,3 +1996,85 @@ ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
   };
 });
 
+
+// ==================== RECOMENDACIONES (lo que suena después de una canción buscada) ====================
+const recommendationCache = new Map();
+
+function extractYoutubeVideoId(url) {
+  if (!url) return '';
+  const m = String(url).match(/(?:v=|youtu\.be\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
+}
+
+function normalizeTitleForCompare(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/[^a-z0-9áéíóúñ ]/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+ipcMain.handle('recommend:get', async (_event, { title, artist, url, excludeTitles = [] } = {}) => {
+  try {
+    await ensureYtDlp(() => {});
+    const videoId = extractYoutubeVideoId(url);
+    const cacheKey = videoId || `${artist}-${title}`.toLowerCase();
+    let entries = recommendationCache.get(cacheKey);
+
+    if (!entries) {
+      // 1) Mix automático de YouTube basado en la canción (lo más parecido a "recomendado")
+      if (videoId) {
+        try {
+          const out = await runYtDlpJson([
+            '--flat-playlist',
+            '--dump-single-json',
+            '--playlist-end',
+            '25',
+            `https://www.youtube.com/watch?v=${videoId}&list=RD${videoId}`
+          ]);
+          const data = JSON.parse(out.trim().split('\n').pop());
+          entries = data.entries || [];
+        } catch {}
+      }
+      // 2) Respaldo: búsqueda de canciones similares por artista
+      if (!entries || entries.length < 3) {
+        const q = `${artist && artist !== 'YouTube' ? artist : ''} ${title} mix canciones similares`.trim();
+        const out = await runYtDlpJson(['--flat-playlist', '--dump-single-json', `ytsearch20:${q}`]);
+        const data = JSON.parse(out.trim().split('\n').pop());
+        entries = data.entries || [];
+      }
+      recommendationCache.set(cacheKey, entries);
+      if (recommendationCache.size > 30) {
+        recommendationCache.delete(recommendationCache.keys().next().value);
+      }
+    }
+
+    const skip = new Set(
+      [title, ...excludeTitles].map((t) => normalizeTitleForCompare(t)).filter(Boolean)
+    );
+    const seen = new Set();
+    const items = [];
+    for (const e of entries) {
+      if (!e || !e.id || e.id === videoId) continue;
+      const norm = normalizeTitleForCompare(e.title);
+      if (!norm || skip.has(norm) || seen.has(norm)) continue;
+      if (e.duration && (e.duration > 900 || e.duration < 45)) continue;
+      seen.add(norm);
+      items.push({
+        id: `rec-${e.id}`,
+        title: e.title,
+        artist: e.uploader || e.channel || 'YouTube',
+        duration: e.duration || 0,
+        sourceUrl: `https://www.youtube.com/watch?v=${e.id}`,
+        thumbnailUrl: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`,
+        searchQuery: `${e.uploader || ''} - ${e.title}`.trim(),
+        isRecommended: true
+      });
+      if (items.length >= 15) break;
+    }
+    return { ok: true, items };
+  } catch (err) {
+    return { ok: false, items: [], error: err.message };
+  }
+});

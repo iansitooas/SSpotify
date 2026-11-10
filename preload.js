@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('soundVault', {
   openDriveAuthHelper: () => ipcRenderer.invoke('drive:openAuthHelper'),
   getStorageStats: () => ipcRenderer.invoke('drive:getStorageStats'),
   resolveDriveStreamUrl: (track) => ipcRenderer.invoke('drive:resolveStreamUrl', track),
+  getRecommendations: (data) => ipcRenderer.invoke('recommend:get', data),
   freeLocalSpace: (data) => ipcRenderer.invoke('drive:freeLocalSpace', data),
   onDownloadProgress: (callback) => {
     const handler = (_event, data) => callback(data);

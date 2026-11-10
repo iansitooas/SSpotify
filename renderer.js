@@ -11,6 +11,7 @@ let repeatMode = 'all'; // 'all' | 'one'
 let analyzedItems = [];
 let isDownloading = false;
 let autoPlayAfterNextDownload = false;
+let autoPlayItem = null;
 
 // Estado de nueva portada de playlist y avatar
 let pendingNewPlaylistCover = '';
@@ -713,45 +714,82 @@ function stopVisualizerLoop() {
 
 function startPlaybackFromList(list, index, fromRemoteJam = false) {
   if (!list || !list.length) return;
+  // Reproducir desde una lista/playlist cancela el modo "recomendados"
+  recommendationRequestToken++;
+  recommendationSeed = null;
   playbackQueue = [...list];
   currentQueueIndex = index;
   playCurrentQueueItem(fromRemoteJam);
+}
+
+let playRequestToken = 0;
+let consecutivePlayFailures = 0;
+
+// Si una canción no se puede reproducir, pasa automáticamente a la siguiente (máx. 5 seguidas)
+function skipAfterFailure(reason) {
+  consecutivePlayFailures++;
+  if (consecutivePlayFailures > 5 || playbackQueue.length < 2) {
+    consecutivePlayFailures = 0;
+    if (reason) showToast(reason);
+    return;
+  }
+  playNext();
 }
 
 async function playCurrentQueueItem(fromRemoteJam = false) {
   const track = playbackQueue[currentQueueIndex];
   if (!track) return;
 
+  const myToken = ++playRequestToken;
+  const isStale = () => myToken !== playRequestToken;
+
   initVisualizer();
   if (audioCtx && audioCtx.state === 'suspended') {
     audioCtx.resume();
   }
 
+  // Detener inmediatamente la canción anterior para que el skip siempre se note
+  try {
+    audio.pause();
+  } catch {}
+
   npTitle.textContent = track.title;
   npArtist.textContent = track.artist;
-  npCover.innerHTML = track.coverPath
-    ? `<img src="${toFileUrl(track.coverPath)}" decoding="async" alt="" />`
+  const coverSrc = track.coverPath ? toFileUrl(track.coverPath) : track.thumbnailUrl || '';
+  npCover.innerHTML = coverSrc
+    ? `<img src="${coverSrc}" decoding="async" alt="" />`
     : `<span>♫</span>`;
 
   updatePlayingRowHighlight();
   updateFavButtonState();
 
-  if (track.storageMode === 'drive' && !track.filePath) {
+  const needsStream = (track.storageMode === 'drive' || track.isRecommended) && !track.filePath;
+
+  if (needsStream) {
     if (!navigator.onLine) {
-      showToast('⚠️ Sin internet: Esta canción está en Google Drive / Nube y necesitas internet para reproducirla.');
+      showToast('⚠️ Sin internet: esta canción se reproduce desde la nube y necesitas internet.');
       return;
     }
-    npArtist.textContent = `${track.artist} • ☁️ Conectando con Google Drive...`;
-    const res = await window.soundVault.resolveDriveStreamUrl(track);
-    if (playbackQueue[currentQueueIndex]?.id !== track.id) return;
+    npArtist.textContent = `${track.artist} • ${track.isRecommended ? '✨ Recomendado' : '☁️ Conectando con Google Drive...'}`;
+    let res;
+    try {
+      res = await window.soundVault.resolveDriveStreamUrl(track);
+    } catch (err) {
+      res = { ok: false, error: err.message };
+    }
+    if (isStale()) return;
     if (!res.ok) {
-      npArtist.textContent = `${track.artist} • ⚠️ Sin conexión a Drive`;
-      showToast(`⚠️ ${res.error || 'Necesitas conexión a internet para reproducir desde Google Drive'}`);
+      npArtist.textContent = `${track.artist} • ⚠️ No disponible`;
+      skipAfterFailure(`⚠️ ${res.error || 'No se pudo reproducir esta canción'}`);
       return;
     }
     audio.src = res.localFilePath ? toFileUrl(res.localFilePath) : res.streamUrl;
-    npArtist.textContent = `${track.artist} • ☁️ Google Drive`;
+    npArtist.textContent = `${track.artist} • ${track.isRecommended ? '✨ Recomendado' : '☁️ Google Drive'}`;
   } else {
+    if (!track.filePath) {
+      skipAfterFailure('⚠️ Archivo de la canción no encontrado');
+      return;
+    }
     audio.src = toFileUrl(track.filePath);
   }
 
@@ -760,13 +798,84 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     audio.currentTime = jamPendingSeekSec;
     jamPendingSeekSec = 0;
   }
-  audio.play().catch((err) => {
-    showToast(`No se pudo reproducir el archivo: ${err.message}`);
-  });
+  audio.play().then(
+    () => {
+      consecutivePlayFailures = 0;
+    },
+    (err) => {
+      // Un play() interrumpido por otro skip rápido no es un error real
+      if (isStale() || err.name === 'AbortError') return;
+      skipAfterFailure(`No se pudo reproducir el archivo: ${err.message}`);
+    }
+  );
 
   if (activeJamRoom && !fromRemoteJam) {
     broadcastJamTrackState('track-change');
   }
+}
+
+audio.addEventListener('error', () => {
+  if (!audio.src || audio.src === window.location.href) return;
+  skipAfterFailure('⚠️ No se pudo cargar la canción, pasando a la siguiente...');
+});
+
+// Cola de recomendaciones: la canción buscada + canciones "recomendadas" (no la playlist/biblioteca)
+function localTrackMatchingTitle(title) {
+  return findMatchingLocalTrack({ title });
+}
+
+async function startPlaybackWithRecommendations(seedTrack, seedItem = {}) {
+  const queueToken = ++recommendationRequestToken;
+  playbackQueue = [seedTrack];
+  currentQueueIndex = 0;
+  recommendationSeed = {
+    title: seedTrack.title,
+    artist: seedTrack.artist,
+    url: seedItem.url || seedTrack.sourceUrl || ''
+  };
+  playCurrentQueueItem();
+
+  const res = await window.soundVault
+    .getRecommendations({ ...recommendationSeed })
+    .catch(() => ({ ok: false, items: [] }));
+  if (queueToken !== recommendationRequestToken) return;
+  if (!res.ok || !res.items.length) return;
+
+  const current = playbackQueue[currentQueueIndex];
+  const recs = res.items.map((r) => localTrackMatchingTitle(r.title) || r);
+  playbackQueue = [...playbackQueue.slice(0, currentQueueIndex + 1), ...recs];
+  if (current) currentQueueIndex = playbackQueue.findIndex((t) => t.id === current.id);
+  showToast('✨ Siguiente: canciones recomendadas para ti');
+}
+
+let recommendationRequestToken = 0;
+let recommendationSeed = null;
+let loadingMoreRecommendations = false;
+
+async function appendMoreRecommendations() {
+  if (loadingMoreRecommendations || !recommendationSeed) return false;
+  loadingMoreRecommendations = true;
+  try {
+    const last = playbackQueue[playbackQueue.length - 1];
+    const res = await window.soundVault.getRecommendations({
+      title: last?.title || recommendationSeed.title,
+      artist: last?.artist || recommendationSeed.artist,
+      url: last?.sourceUrl || '',
+      excludeTitles: playbackQueue.map((t) => t.title)
+    });
+    if (res.ok && res.items.length) {
+      const known = new Set(playbackQueue.map((t) => t.id));
+      const fresh = res.items.filter((r) => !known.has(r.id));
+      if (fresh.length) {
+        playbackQueue = [...playbackQueue, ...fresh];
+        return true;
+      }
+    }
+  } catch {}
+  finally {
+    loadingMoreRecommendations = false;
+  }
+  return false;
 }
 
 function updateFavButtonState() {
@@ -818,11 +927,33 @@ audio.addEventListener('pause', () => {
 
 function playNext() {
   if (!playbackQueue.length) return;
-  if (isShuffle) {
-    currentQueueIndex = Math.floor(Math.random() * playbackQueue.length);
-  } else {
-    currentQueueIndex = (currentQueueIndex + 1) % playbackQueue.length;
+  if (isShuffle && playbackQueue.length > 1) {
+    let nextIdx = currentQueueIndex;
+    while (nextIdx === currentQueueIndex) {
+      nextIdx = Math.floor(Math.random() * playbackQueue.length);
+    }
+    currentQueueIndex = nextIdx;
+    playCurrentQueueItem();
+    return;
   }
+
+  const atEnd = currentQueueIndex >= playbackQueue.length - 1;
+  if (atEnd && recommendationSeed) {
+    // Se acabó la cola: seguir con más canciones recomendadas en vez de repetir
+    const seedIdx = currentQueueIndex;
+    showToast('✨ Buscando más canciones recomendadas...');
+    appendMoreRecommendations().then((added) => {
+      if (playbackQueue.length - 1 > seedIdx && added) {
+        currentQueueIndex = seedIdx + 1;
+      } else {
+        currentQueueIndex = 0;
+      }
+      playCurrentQueueItem();
+    });
+    return;
+  }
+
+  currentQueueIndex = (currentQueueIndex + 1) % playbackQueue.length;
   playCurrentQueueItem();
 }
 
@@ -1086,6 +1217,7 @@ function handleIncomingJamMessage(msg) {
     } else if (!isDownloading) {
       showToast(`🎧 ${msg.senderName} puso "${msg.track.title}" — Descargando para sincronizar...`);
       autoPlayAfterNextDownload = true;
+      autoPlayItem = msg.track;
       jamPendingSeekSec = msg.currentTime || 0;
       triggerBatchDownload([msg.track]);
     }
@@ -1202,10 +1334,11 @@ async function handleAnalyze() {
 function handlePlayOrDownloadSearchResult(item) {
   const existing = findMatchingLocalTrack(item);
   if (existing) {
-    startPlaybackFromList([existing, ...library.tracks.filter((t) => t.id !== existing.id)], 0);
+    startPlaybackWithRecommendations(existing, item);
     showToast(`Reproduciendo "${existing.title}"`);
   } else {
     autoPlayAfterNextDownload = true;
+    autoPlayItem = { ...item, withRecommendations: true };
     showToast(`Descargando "${item.title}" para reproducir...`);
     triggerBatchDownload([item]);
   }
@@ -1344,10 +1477,23 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
     renderAll();
     if (autoPlayAfterNextDownload && library.tracks.length > 0) {
       autoPlayAfterNextDownload = false;
-      startPlaybackFromList(library.tracks, 0, true);
+      const wanted = autoPlayItem;
+      autoPlayItem = null;
+      const downloaded =
+        (wanted && findMatchingLocalTrack(wanted)) || library.tracks[library.tracks.length - 1];
+      if (wanted && wanted.withRecommendations) {
+        startPlaybackWithRecommendations(downloaded, wanted);
+      } else {
+        startPlaybackFromList(
+          [downloaded, ...library.tracks.filter((t) => t.id !== downloaded.id)],
+          0,
+          true
+        );
+      }
     }
   }
   autoPlayAfterNextDownload = false;
+  autoPlayItem = null;
   if (storageMode === 'drive') {
     showToast(`☁️ ${res.downloadedCount} canción(es) guardadas en Google Drive / Nube (Recuerda que requieren internet)`);
   } else {
