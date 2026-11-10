@@ -1463,10 +1463,10 @@ const driveConnectedEmailText = document.getElementById('driveConnectedEmailText
 const driveConnectedAvatar = document.getElementById('driveConnectedAvatar');
 const driveActiveFolderBadge = document.getElementById('driveActiveFolderBadge');
 
-const driveAccountInput = document.getElementById('driveAccountInput');
 const driveSubfolderInput = document.getElementById('driveSubfolderInput');
 const driveFolderInput = document.getElementById('driveFolderInput');
-const driveTokenInput = document.getElementById('driveTokenInput');
+const btnLoginGoogleWindow = document.getElementById('btnLoginGoogleWindow');
+const btnLoginGoogleText = document.getElementById('btnLoginGoogleText');
 
 let pendingModalStorageMode = 'local';
 
@@ -1503,7 +1503,7 @@ function updateModalAccountConnectedState(email, folderPathLabel) {
     if (driveConnectedEmailText) driveConnectedEmailText.textContent = cleanEmail;
     if (driveConnectedAvatar) driveConnectedAvatar.textContent = cleanEmail.charAt(0).toUpperCase();
     if (driveActiveFolderBadge) {
-      driveActiveFolderBadge.textContent = folderPathLabel || `Google Drive / ${subName}`;
+      driveActiveFolderBadge.textContent = folderPathLabel || `Mi unidad / ${subName}`;
     }
     driveAccountStepBox?.classList.remove('needs-attention');
   } else {
@@ -1514,7 +1514,7 @@ function updateModalAccountConnectedState(email, folderPathLabel) {
 
 function highlightAccountRequiredStep() {
   driveAccountStepBox?.classList.add('needs-attention');
-  driveAccountInput?.focus();
+  btnLoginGoogleWindow?.focus();
 }
 
 async function saveDriveSettingsSafe(payload) {
@@ -1528,7 +1528,7 @@ async function saveDriveSettingsSafe(payload) {
   localStorage.setItem('sspotify_drive_fallback', JSON.stringify(library.settings));
   return {
     ...library,
-    organizedFolderPath: `Google Drive / ${library.settings.driveSubfolderName || 'SSpotify_Musica'}`
+    organizedFolderPath: `Mi unidad / ${library.settings.driveSubfolderName || 'SSpotify_Musica'}`
   };
 }
 
@@ -1560,9 +1560,9 @@ async function refreshDriveStatsInModal() {
 }
 
 function setModalModeCardSelection(mode) {
-  const currentAccount = (driveAccountInput?.value || library.settings?.driveAccountName || '').trim();
+  const currentAccount = (library.settings?.driveAccountName || '').trim();
   if (mode === 'drive' && !currentAccount) {
-    showToast('⚠️ Primero debes conectar tu cuenta de Google Drive en el Paso 1');
+    showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive arriba');
     highlightAccountRequiredStep();
     pendingModalStorageMode = 'local';
   } else {
@@ -1576,10 +1576,8 @@ async function openDriveSettingsModal(promptForAccountFirst = false) {
   modalDrive?.classList.remove('hidden');
   const settings = library.settings || {};
   const account = (settings.driveAccountName || '').trim();
-  if (driveAccountInput) driveAccountInput.value = account;
   if (driveSubfolderInput) driveSubfolderInput.value = settings.driveSubfolderName || 'SSpotify_Musica';
   if (driveFolderInput) driveFolderInput.value = settings.driveFolder || '';
-  if (driveTokenInput) driveTokenInput.value = settings.driveAccessToken || '';
 
   updateModalAccountConnectedState(account);
   setModalModeCardSelection(settings.storageMode === 'drive' && account ? 'drive' : 'local');
@@ -1595,83 +1593,83 @@ document.getElementById('btnConfigDriveFromBanner')?.addEventListener('click', (
 document.getElementById('btnCloseDriveModal')?.addEventListener('click', () => {
   modalDrive?.classList.add('hidden');
 });
-
-// Vincular cuenta rápidamente desde el input del Paso 1
-document.getElementById('btnQuickConnectAccount')?.addEventListener('click', async () => {
-  const email = driveAccountInput?.value.trim() || '';
-  if (!email) {
-    showToast('⚠️ Escribe tu correo o cuenta de Google Drive primero');
-    highlightAccountRequiredStep();
-    return;
-  }
-  const subfolder = driveSubfolderInput?.value.trim() || 'SSpotify_Musica';
-  const saved = await saveDriveSettingsSafe({
-    driveAccountName: email,
-    driveSubfolderName: subfolder,
-    driveFolder: driveFolderInput?.value.trim() || '',
-    driveAccessToken: driveTokenInput?.value.trim() || '',
-    storageMode: 'drive'
-  });
-  library = saved;
-  updateModalAccountConnectedState(email, saved.organizedFolderPath);
-  setModalModeCardSelection('drive');
-  await refreshDriveStatsInModal();
-  renderAll();
-  showToast(`✅ Cuenta "${email}" conectada y carpeta "${subfolder}" creada para tus músicas`);
+document.getElementById('btnCloseDriveModalTop')?.addEventListener('click', () => {
+  modalDrive?.classList.add('hidden');
 });
 
-// Iniciar sesión con ventana de Google Drive
-document.getElementById('btnLoginGoogleWindow')?.addEventListener('click', async () => {
-  showToast('Abriendo ventana de inicio de sesión de Google Drive...');
+driveSubfolderInput?.addEventListener('input', () => {
+  const val = driveSubfolderInput.value.trim() || 'SSpotify_Musica';
+  if (driveActiveFolderBadge) {
+    driveActiveFolderBadge.textContent = `Mi unidad / ${val}`;
+  }
+});
+
+// Iniciar sesión directamente con la página oficial de autenticación de Google Drive
+btnLoginGoogleWindow?.addEventListener('click', async () => {
+  if (btnLoginGoogleWindow) btnLoginGoogleWindow.disabled = true;
+  if (btnLoginGoogleText) btnLoginGoogleText.textContent = 'Esperando inicio de sesión en Google...';
+  showToast('Inicia sesión con tu cuenta de Google en la ventana emergente...');
+
   try {
     if (window.soundVault?.loginDriveWindow) {
       const res = await window.soundVault.loginDriveWindow();
       if (res.ok && res.email) {
-        if (driveAccountInput) driveAccountInput.value = res.email;
-        const subfolder = driveSubfolderInput?.value.trim() || 'SSpotify_Musica';
-        const saved = await saveDriveSettingsSafe({
-          driveAccountName: res.email,
-          driveSubfolderName: subfolder,
-          storageMode: 'drive'
-        });
-        library = saved;
-        updateModalAccountConnectedState(res.email, saved.organizedFolderPath);
+        if (res.library) {
+          library = res.library;
+        } else {
+          const subfolder = driveSubfolderInput?.value.trim() || 'SSpotify_Musica';
+          library = await saveDriveSettingsSafe({
+            driveAccountName: res.email,
+            driveSubfolderName: subfolder,
+            storageMode: 'drive'
+          });
+        }
+        const subfolder = library.settings?.driveSubfolderName || 'SSpotify_Musica';
+        updateModalAccountConnectedState(res.email, `Mi unidad / ${subfolder}`);
         setModalModeCardSelection('drive');
         await refreshDriveStatsInModal();
         renderAll();
-        showToast(`✅ Cuenta "${res.email}" conectada y carpeta "${subfolder}" creada`);
-        return;
+        showToast(`✅ Cuenta "${res.email}" autenticada • Carpeta "${subfolder}" lista`);
+      } else {
+        showToast('Inicio de sesión cancelado');
       }
     }
-  } catch {}
-  showToast('Escribe tu correo de Google en el Paso 1 y pulsa "Vincular cuenta"');
-  driveAccountInput?.focus();
+  } catch (err) {
+    showToast('No se pudo completar el inicio de sesión');
+  } finally {
+    if (btnLoginGoogleWindow) btnLoginGoogleWindow.disabled = false;
+    if (btnLoginGoogleText) btnLoginGoogleText.textContent = 'Iniciar sesión con Google Drive';
+  }
 });
 
-// Cambiar o desvincular cuenta
+// Cerrar sesión de Google Drive
 document.getElementById('btnDisconnectDriveAccount')?.addEventListener('click', async () => {
-  if (driveAccountInput) driveAccountInput.value = '';
-  library = await saveDriveSettingsSafe({
-    driveAccountName: '',
-    storageMode: 'local'
-  });
+  try {
+    if (window.soundVault?.logoutDrive) {
+      library = await window.soundVault.logoutDrive();
+    } else {
+      library = await saveDriveSettingsSafe({
+        driveAccountName: '',
+        storageMode: 'local'
+      });
+    }
+  } catch {}
   updateModalAccountConnectedState('');
   setModalModeCardSelection('local');
   renderAll();
-  driveAccountInput?.focus();
-  showToast('Cuenta desvinculada. Conecta otra cuenta de Google Drive cuando quieras.');
+  showToast('Sesión de Google Drive cerrada. Modo Local activado.');
 });
 
 cardModeLocal?.addEventListener('click', () => setModalModeCardSelection('local'));
 cardModeDrive?.addEventListener('click', () => setModalModeCardSelection('drive'));
 
-// Selector rápido en la barra de descargas: exige primero tener cuenta conectada
+// Selector rápido en la barra de descargas: exige primero tener cuenta autenticada
 dlStorageModeSelect?.addEventListener('change', async () => {
   const wantedMode = dlStorageModeSelect.value === 'drive' ? 'drive' : 'local';
   const currentAccount = (library.settings?.driveAccountName || '').trim();
   if (wantedMode === 'drive' && !currentAccount) {
     dlStorageModeSelect.value = 'local';
-    showToast('⚠️ Primero debes conectar una cuenta de Google Drive');
+    showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
     openDriveSettingsModal(true);
     return;
   }
@@ -1709,17 +1707,10 @@ document.getElementById('btnOpenOrganizedDriveFolder')?.addEventListener('click'
   showToast('Carpeta Google Drive / ' + (driveSubfolderInput?.value || 'SSpotify_Musica'));
 });
 
-document.getElementById('btnGetDriveTokenHelper')?.addEventListener('click', () => {
-  try {
-    window.soundVault?.openDriveAuthHelper?.();
-  } catch {}
-  showToast('Se abrió el asistente de Google Drive en tu navegador');
-});
-
 document.getElementById('btnFreeAllLocalSpace')?.addEventListener('click', async () => {
-  const account = (driveAccountInput?.value || library.settings?.driveAccountName || '').trim();
+  const account = (library.settings?.driveAccountName || '').trim();
   if (!account) {
-    showToast('⚠️ Primero conecta tu cuenta de Google Drive en el Paso 1');
+    showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive arriba');
     highlightAccountRequiredStep();
     return;
   }
@@ -1744,9 +1735,9 @@ document.getElementById('btnFreeAllLocalSpace')?.addEventListener('click', async
 });
 
 document.getElementById('btnSaveDriveSettings')?.addEventListener('click', async () => {
-  const email = driveAccountInput?.value.trim() || '';
+  const email = (library.settings?.driveAccountName || '').trim();
   if (pendingModalStorageMode === 'drive' && !email) {
-    showToast('⚠️ Primero vincula tu cuenta de Google Drive en el Paso 1');
+    showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
     highlightAccountRequiredStep();
     return;
   }
@@ -1755,15 +1746,14 @@ document.getElementById('btnSaveDriveSettings')?.addEventListener('click', async
     storageMode: pendingModalStorageMode,
     driveAccountName: email,
     driveSubfolderName: subfolder,
-    driveFolder: driveFolderInput?.value.trim() || '',
-    driveAccessToken: driveTokenInput?.value.trim() || ''
+    driveFolder: driveFolderInput?.value.trim() || ''
   });
   library = saved;
   modalDrive?.classList.add('hidden');
   renderAll();
   if (pendingModalStorageMode === 'drive') {
     showToast(
-      `☁️ Cuenta "${email}" activa • Todas las músicas se guardarán en la carpeta "${subfolder}"`
+      `☁️ Google Drive activo (${email}) • Carpeta organizada: "${subfolder}"`
     );
   } else {
     showToast('💾 Almacenamiento Local en PC activado (Modo Offline)');

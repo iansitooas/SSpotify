@@ -2120,6 +2120,232 @@ input[type='range']::-webkit-slider-thumb {
   flex-shrink: 0;
 }
 
+.modal-box.modal-drive-clean {
+  width: 550px;
+  max-width: 95vw;
+  max-height: 92vh;
+  overflow-y: auto;
+  padding: 22px 24px;
+  gap: 16px;
+}
+
+.drive-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.drive-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.drive-cloud-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  flex-shrink: 0;
+}
+
+.drive-close-x {
+  background: transparent;
+  border: none;
+  color: var(--sp-subdued);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.drive-close-x:hover {
+  background: var(--sp-highlight);
+  color: var(--sp-white);
+}
+
+.drive-auth-card {
+  background: var(--sp-card);
+  border: 1.5px solid var(--sp-border);
+  border-radius: 12px;
+  padding: 16px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.drive-auth-card.needs-attention {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+}
+
+.drive-auth-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.drive-auth-empty-info {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.drive-step-pill {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+}
+
+.drive-auth-empty-info h4 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--sp-white);
+}
+
+.drive-auth-empty-info p {
+  font-size: 12px;
+  color: var(--sp-subdued);
+  line-height: 1.4;
+}
+
+.google-auth-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: #ffffff;
+  color: #1f1f1f;
+  border: none;
+  padding: 11px 18px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s, filter 0.12s;
+  flex-shrink: 0;
+}
+
+.google-auth-btn:hover {
+  transform: scale(1.02);
+  filter: brightness(0.96);
+}
+
+.google-auth-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.drive-auth-connected {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.drive-connected-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.drive-connected-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.drive-avatar-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--sp-accent);
+  color: #050505;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.drive-verified-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sp-accent);
+}
+
+.drive-connected-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sp-white);
+}
+
+.drive-folder-organizer {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--sp-border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drive-folder-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--sp-subdued);
+}
+
+.drive-folder-path-preview {
+  color: #38bdf8;
+  font-weight: 700;
+}
+
+.drive-folder-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drive-folder-controls input {
+  flex: 1;
+  padding: 8px 11px;
+  font-size: 12.5px;
+}
+
+.drive-choose-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.drive-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sp-subdued);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
 .drive-mode-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2129,7 +2355,7 @@ input[type='range']::-webkit-slider-thumb {
 .drive-mode-card {
   background: var(--sp-card);
   border: 1.5px solid var(--sp-border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 14px;
   text-align: left;
   color: var(--sp-white);
@@ -2160,7 +2386,7 @@ input[type='range']::-webkit-slider-thumb {
 }
 
 .drive-mode-badge {
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   padding: 2px 8px;
   border-radius: var(--radius-pill);
@@ -2185,127 +2411,45 @@ input[type='range']::-webkit-slider-thumb {
   line-height: 1.35;
 }
 
-.drive-config-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.drive-account-step {
-  background: var(--sp-card);
-  border: 1.5px solid var(--sp-border);
-  border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.drive-account-step.needs-attention {
-  border-color: #f59e0b;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
-}
-
-.drive-step-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.drive-step-num {
-  background: rgba(var(--sp-accent-rgb), 0.18);
-  color: var(--sp-accent);
-  font-size: 10px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  letter-spacing: 0.4px;
-}
-
-.drive-connect-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.drive-login-alt {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.drive-card-stat {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--sp-border);
   font-size: 11.5px;
   color: var(--sp-subdued);
 }
 
-.drive-connected-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  background: rgba(var(--sp-accent-rgb), 0.08);
-  border: 1px solid rgba(var(--sp-accent-rgb), 0.35);
-  border-radius: 8px;
-  padding: 10px 12px;
-}
-
-.drive-connected-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.drive-avatar-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--sp-accent);
-  color: #050505;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  font-weight: 800;
-  flex-shrink: 0;
-}
-
-.drive-connected-title {
-  font-size: 12.5px;
+.drive-card-stat strong {
   color: var(--sp-white);
 }
 
-.drive-connected-sub {
-  font-size: 11.5px;
-  color: #38bdf8;
-  margin-top: 2px;
-}
-
-.modal-box.modal-wide {
-  max-height: 92vh;
-  overflow-y: auto;
-}
-
-.drive-stats-bar {
+.drive-footer-banner {
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 10px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  background: var(--sp-card);
-  border: 1px solid var(--sp-border);
-  padding: 10px 12px;
-  border-radius: 8px;
 }
 
-.drive-stats-info {
+.drive-warning-compact {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
-  color: var(--sp-subdued);
+  font-size: 11.5px;
+  color: #fde68a;
+  flex: 1;
+  min-width: 200px;
+  line-height: 1.35;
 }
 
-.drive-stats-info strong {
-  color: var(--sp-white);
+.drive-free-btn {
+  font-size: 11.5px;
+  padding: 7px 12px;
+  flex-shrink: 0;
 }
 
 .track-storage-badge {

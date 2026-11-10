@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1319,55 +1319,156 @@ ipcMain.handle('drive:saveSettings', async (_event, payload) => {
 ipcMain.handle('drive:loginWindow', async () => {
   return new Promise((resolve) => {
     const authWin = new BrowserWindow({
-      width: 520,
-      height: 660,
+      width: 540,
+      height: 680,
       parent: mainWindow,
       modal: true,
-      title: 'Conectar Cuenta de Google Drive — SSpotify',
+      title: 'Autenticación Oficial de Google Drive — SSpotify',
       icon: getAppIconPath(),
       backgroundColor: '#121212',
       autoHideMenuBar: true,
       webPreferences: {
         nodeIntegration: false,
-        contextIsolation: true
+        contextIsolation: true,
+        partition: 'persist:sspotify_gdrive'
       }
     });
 
     let resolved = false;
-    const finish = (email) => {
+    let capturedLoginEmail = '';
+
+    const finish = async (email) => {
       if (resolved) return;
       resolved = true;
+      const finalEmail = (email || '').trim();
+      let updatedLib = null;
+
+      if (finalEmail) {
+        const lib = loadLibrary();
+        if (!lib.settings) lib.settings = {};
+        lib.settings.driveAccountName = finalEmail;
+        if (!lib.settings.driveSubfolderName) {
+          lib.settings.driveSubfolderName = 'SSpotify_Musica';
+        }
+        if (!lib.settings.driveFolder) {
+          const detected = detectInstalledGoogleDriveRoot();
+          if (detected) lib.settings.driveFolder = detected;
+        }
+        lib.settings.storageMode = 'drive';
+        getOrganizedDriveFolderPath(lib.settings);
+        saveLibrary(lib);
+        updatedLib = lib;
+      }
+
       try {
         if (!authWin.isDestroyed()) authWin.close();
       } catch {}
-      resolve({ ok: Boolean(email), email: email || '' });
+      resolve({
+        ok: Boolean(finalEmail),
+        email: finalEmail,
+        library: updatedLib
+      });
     };
 
-    const checkPageForEmail = async () => {
+    const inspectAuthPage = async () => {
       if (resolved || authWin.isDestroyed()) return;
       try {
         const url = authWin.webContents.getURL() || '';
-        if (url.includes('drive.google.com')) {
-          const detectedEmail = await authWin.webContents.executeJavaScript(`
+
+        // 1. Mientras está en accounts.google.com, capturar el correo que escribe o selecciona
+        if (url.includes('accounts.google.com')) {
+          const typedOrPicked = await authWin.webContents.executeJavaScript(`
             (() => {
-              const bodyText = document.body ? document.body.innerHTML : '';
-              const m = bodyText.match(/[a-zA-Z0-9._%+-]+@(?:gmail\\.com|googlemail\\.com|[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
-              return m ? m[0] : '';
+              const remember = () => {
+                const input = document.querySelector('input[type="email"], input#identifierId');
+                if (input && input.value && input.value.includes('@')) {
+                  window.__sspotifyEmail = input.value.trim();
+                }
+                const picked = document.querySelector('[data-identifier*="@"], [data-email*="@"]');
+                if (picked) {
+                  const val = picked.getAttribute('data-identifier') || picked.getAttribute('data-email');
+                  if (val && val.includes('@')) window.__sspotifyEmail = val.trim();
+                }
+              };
+              remember();
+              document.addEventListener('input', remember, { passive: true });
+              document.addEventListener('click', (e) => {
+                const row = e.target.closest('[data-identifier], [data-email]');
+                if (row) {
+                  const v = row.getAttribute('data-identifier') || row.getAttribute('data-email');
+                  if (v && v.includes('@')) window.__sspotifyEmail = v.trim();
+                }
+              }, { passive: true });
+              return window.__sspotifyEmail || '';
             })()
           `);
-          if (detectedEmail) {
-            finish(detectedEmail);
+          if (typedOrPicked && typedOrPicked.includes('@')) {
+            capturedLoginEmail = typedOrPicked;
           }
+          return;
+        }
+
+        // 2. Cuando Google redirige a drive.google.com tras autenticar con éxito
+        if (url.includes('drive.google.com') && !url.includes('accounts.google.com')) {
+          const driveEmail = await authWin.webContents.executeJavaScript(`
+            (() => {
+              const ariaEl = document.querySelector('a[aria-label*="@"], button[aria-label*="@"], [data-email*="@"]');
+              if (ariaEl) {
+                const label = ariaEl.getAttribute('data-email') || ariaEl.getAttribute('aria-label') || '';
+                const m = label.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);
+                if (m) return m[0];
+              }
+              const html = document.body ? document.body.innerHTML : '';
+              const m2 = html.match(/[a-zA-Z0-9._%+-]+@(?:gmail\\.com|googlemail\\.com|[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,})/);
+              return m2 ? m2[0] : '';
+            })()
+          `);
+
+          const verifiedEmail = driveEmail || capturedLoginEmail || 'Cuenta Google Drive Verificada';
+
+          // Mostrar banner de confirmación visual dentro de la ventana de Google Drive antes de cerrar
+          await authWin.webContents.executeJavaScript(`
+            (() => {
+              if (document.getElementById('sspAuthOkBanner')) return;
+              const bar = document.createElement('div');
+              bar.id = 'sspAuthOkBanner';
+              bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:999999;background:#1ed760;color:#050505;padding:14px 20px;font-family:sans-serif;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 4px 20px rgba(0,0,0,0.4);';
+              bar.innerHTML = '<span>✓ ¡Google Drive autenticado (' + ${JSON.stringify(verifiedEmail)} + ')! Creando carpeta SSpotify_Musica...</span>';
+              document.body.appendChild(bar);
+            })()
+          `);
+
+          setTimeout(() => {
+            finish(verifiedEmail);
+          }, 950);
         }
       } catch {}
     };
 
-    authWin.webContents.on('did-navigate', checkPageForEmail);
-    authWin.webContents.on('did-finish-load', checkPageForEmail);
+    authWin.webContents.on('did-navigate', inspectAuthPage);
+    authWin.webContents.on('did-navigate-in-page', inspectAuthPage);
+    authWin.webContents.on('did-finish-load', inspectAuthPage);
     authWin.on('closed', () => finish(''));
 
-    authWin.loadURL('https://accounts.google.com/AccountChooser?continue=https://drive.google.com/drive/my-drive');
+    authWin.loadURL(
+      'https://accounts.google.com/ServiceLogin?service=wise&passive=true&continue=https%3A%2F%2Fdrive.google.com%2Fdrive%2Fmy-drive'
+    );
   });
+});
+
+ipcMain.handle('drive:logout', async () => {
+  try {
+    const driveSession = session.fromPartition('persist:sspotify_gdrive');
+    await driveSession.clearStorageData();
+  } catch {}
+  const lib = loadLibrary();
+  if (!lib.settings) lib.settings = {};
+  lib.settings.driveAccountName = '';
+  lib.settings.driveAccessToken = '';
+  lib.settings.driveApiFolderId = '';
+  lib.settings.storageMode = 'local';
+  saveLibrary(lib);
+  return lib;
 });
 
 ipcMain.handle('drive:pickFolder', async () => {
@@ -1392,8 +1493,21 @@ ipcMain.handle('drive:openOrganizedFolder', async () => {
     shell.openPath(organized);
     return { ok: true, mode: 'local-drive', path: organized };
   }
-  const folderName = encodeURIComponent(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
-  shell.openExternal(`https://drive.google.com/drive/search?q=${folderName}`);
+  const driveWin = new BrowserWindow({
+    width: 980,
+    height: 680,
+    parent: mainWindow,
+    title: `Mi Google Drive (${lib.settings?.driveSubfolderName || 'SSpotify_Musica'}) — SSpotify`,
+    icon: getAppIconPath(),
+    backgroundColor: '#121212',
+    autoHideMenuBar: true,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      partition: 'persist:sspotify_gdrive'
+    }
+  });
+  driveWin.loadURL('https://drive.google.com/drive/my-drive');
   return { ok: true, mode: 'web-drive' };
 });
 

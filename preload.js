@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('soundVault', {
   importLocalMp3s: () => ipcRenderer.invoke('folder:importLocalMp3s'),
   saveDriveSettings: (data) => ipcRenderer.invoke('drive:saveSettings', data),
   loginDriveWindow: () => ipcRenderer.invoke('drive:loginWindow'),
+  logoutDrive: () => ipcRenderer.invoke('drive:logout'),
   pickDriveFolder: () => ipcRenderer.invoke('drive:pickFolder'),
   openOrganizedDriveFolder: () => ipcRenderer.invoke('drive:openOrganizedFolder'),
   openDriveAuthHelper: () => ipcRenderer.invoke('drive:openAuthHelper'),
