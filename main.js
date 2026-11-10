@@ -117,7 +117,14 @@ function loadLibrary(forceDisk = false) {
     }
     if (!data.settings.storageMode) data.settings.storageMode = 'local';
     if (!data.settings.driveSubfolderName) data.settings.driveSubfolderName = 'SSpotify_Musica';
-    // Si está en modo drive pero aún no vinculó ninguna cuenta, volver a local hasta que vincule una
+    // Exigir que la cuenta de Google Drive haya sido autenticada con token OAuth 2.0 real (contraseña + permisos)
+    if (
+      data.settings.driveAccountName &&
+      !data.settings.driveAccessToken &&
+      !data.settings.driveRefreshToken
+    ) {
+      data.settings.driveAccountName = '';
+    }
     if (data.settings.storageMode === 'drive' && !data.settings.driveAccountName) {
       data.settings.storageMode = 'local';
     }
@@ -497,23 +504,25 @@ function getOrganizedDriveFolderPath(settings) {
 }
 
 // Crear carpeta organizada en Google Drive vía REST API v3
-function ensureGoogleDriveApiFolder(folderName, accessToken, cachedFolderId) {
-  return new Promise((resolve) => {
-    if (!accessToken) return resolve('');
-    if (cachedFolderId) return resolve(cachedFolderId);
+const GOOGLE_OAUTH_CLIENT_ID = '202264815644.apps.googleusercontent.com';
+const GOOGLE_OAUTH_CLIENT_SECRET = 'X4Z3ca8xfWDb1Voo-F9a7ZxJ';
 
-    const body = JSON.stringify({
-      name: folderName || 'SSpotify_Musica',
-      mimeType: 'application/vnd.google-apps.folder'
-    });
+function exchangeCodeForGoogleTokens(code, redirectUri) {
+  return new Promise((resolve) => {
+    const body = new URLSearchParams({
+      client_id: GOOGLE_OAUTH_CLIENT_ID,
+      client_secret: GOOGLE_OAUTH_CLIENT_SECRET,
+      code,
+      grant_type: 'authorization_code',
+      redirect_uri: redirectUri
+    }).toString();
 
     const req = https.request(
-      'https://www.googleapis.com/drive/v3/files?fields=id,name',
+      'https://oauth2.googleapis.com/token',
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${accessToken.trim()}`,
-          'Content-Type': 'application/json; charset=UTF-8',
+          'Content-Type': 'application/x-www-form-urlencoded',
           'Content-Length': Buffer.byteLength(body)
         }
       },
@@ -521,19 +530,187 @@ function ensureGoogleDriveApiFolder(folderName, accessToken, cachedFolderId) {
         let raw = '';
         res.on('data', (c) => (raw += c.toString('utf8')));
         res.on('end', () => {
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            try {
-              const parsed = JSON.parse(raw);
-              return resolve(parsed.id || '');
-            } catch {}
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed.access_token) {
+              return resolve({
+                ok: true,
+                accessToken: parsed.access_token,
+                refreshToken: parsed.refresh_token || '',
+                expiresIn: parsed.expires_in || 3500
+              });
+            }
+            resolve({ ok: false, error: parsed.error_description || parsed.error || 'Token inválido' });
+          } catch (e) {
+            resolve({ ok: false, error: e.message });
           }
-          resolve('');
+        });
+      }
+    );
+    req.on('error', (err) => resolve({ ok: false, error: err.message }));
+    req.write(body);
+    req.end();
+  });
+}
+
+function refreshGoogleAccessToken(refreshToken) {
+  return new Promise((resolve) => {
+    if (!refreshToken) return resolve('');
+    const body = new URLSearchParams({
+      client_id: GOOGLE_OAUTH_CLIENT_ID,
+      client_secret: GOOGLE_OAUTH_CLIENT_SECRET,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token'
+    }).toString();
+
+    const req = https.request(
+      'https://oauth2.googleapis.com/token',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Length': Buffer.byteLength(body)
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c.toString('utf8')));
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw);
+            resolve(parsed.access_token || '');
+          } catch {
+            resolve('');
+          }
         });
       }
     );
     req.on('error', () => resolve(''));
     req.write(body);
     req.end();
+  });
+}
+
+async function getValidGoogleAccessToken(lib) {
+  const settings = lib?.settings || {};
+  const now = Date.now();
+  if (settings.driveAccessToken && settings.driveTokenExpiry && now < settings.driveTokenExpiry) {
+    return settings.driveAccessToken;
+  }
+  if (settings.driveRefreshToken) {
+    const newToken = await refreshGoogleAccessToken(settings.driveRefreshToken);
+    if (newToken) {
+      settings.driveAccessToken = newToken;
+      settings.driveTokenExpiry = now + 50 * 60 * 1000;
+      saveLibrary(lib);
+      return newToken;
+    }
+  }
+  return settings.driveAccessToken || '';
+}
+
+function fetchGoogleDriveUserProfile(accessToken) {
+  return new Promise((resolve) => {
+    if (!accessToken) return resolve(null);
+    const req = https.request(
+      'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress,photoLink)',
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken.trim()}`
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c.toString('utf8')));
+        res.on('end', () => {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed.user && parsed.user.emailAddress) {
+              return resolve({
+                email: parsed.user.emailAddress,
+                displayName: parsed.user.displayName || '',
+                photoLink: parsed.user.photoLink || ''
+              });
+            }
+          } catch {}
+          resolve(null);
+        });
+      }
+    );
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+// Buscar o crear carpeta organizada en Google Drive vía REST API v3
+function ensureGoogleDriveApiFolder(folderName, accessToken, cachedFolderId) {
+  return new Promise((resolve) => {
+    if (!accessToken) return resolve('');
+    if (cachedFolderId) return resolve(cachedFolderId);
+
+    const safeName = (folderName || 'SSpotify_Musica').replace(/'/g, '');
+    const query = encodeURIComponent(
+      `mimeType='application/vnd.google-apps.folder' and name='${safeName}' and trashed=false`
+    );
+
+    const searchReq = https.request(
+      `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name)&pageSize=1`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken.trim()}`
+        }
+      },
+      (sRes) => {
+        let sRaw = '';
+        sRes.on('data', (c) => (sRaw += c.toString('utf8')));
+        sRes.on('end', () => {
+          try {
+            const sParsed = JSON.parse(sRaw);
+            if (sParsed.files && sParsed.files.length > 0 && sParsed.files[0].id) {
+              return resolve(sParsed.files[0].id);
+            }
+          } catch {}
+
+          // Si no existe todavía en su Google Drive, crearla ahora
+          const body = JSON.stringify({
+            name: safeName,
+            mimeType: 'application/vnd.google-apps.folder'
+          });
+
+          const createReq = https.request(
+            'https://www.googleapis.com/drive/v3/files?fields=id,name',
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken.trim()}`,
+                'Content-Type': 'application/json; charset=UTF-8',
+                'Content-Length': Buffer.byteLength(body)
+              }
+            },
+            (cRes) => {
+              let cRaw = '';
+              cRes.on('data', (c) => (cRaw += c.toString('utf8')));
+              cRes.on('end', () => {
+                if (cRes.statusCode >= 200 && cRes.statusCode < 300) {
+                  try {
+                    const parsed = JSON.parse(cRaw);
+                    return resolve(parsed.id || '');
+                  } catch {}
+                }
+                resolve('');
+              });
+            }
+          );
+          createReq.on('error', () => resolve(''));
+          createReq.write(body);
+          createReq.end();
+        });
+      }
+    );
+    searchReq.on('error', () => resolve(''));
+    searchReq.end();
   });
 }
 
@@ -598,7 +775,7 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
   const driveAccount = (lib.settings?.driveAccountName || '').trim();
   const driveSubfolder = sanitizeFilename(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
   const organizedDriveFolder = getOrganizedDriveFolderPath(lib.settings);
-  const driveToken = lib.settings?.driveAccessToken || '';
+  const driveToken = mode === 'drive' ? await getValidGoogleAccessToken(lib) : '';
 
   if (mode === 'drive' && !driveAccount) {
     throw new Error('Primero debes conectar una cuenta de Google Drive');
@@ -1259,9 +1436,6 @@ ipcMain.handle('drive:saveSettings', async (_event, payload) => {
   const lib = loadLibrary();
   if (!lib.settings) lib.settings = {};
 
-  if (typeof payload.driveAccountName === 'string') {
-    lib.settings.driveAccountName = payload.driveAccountName.trim();
-  }
   if (typeof payload.driveSubfolderName === 'string') {
     const cleanSub = sanitizeFilename(payload.driveSubfolderName.trim() || 'SSpotify_Musica');
     if (cleanSub !== lib.settings.driveSubfolderName) {
@@ -1275,28 +1449,27 @@ ipcMain.handle('drive:saveSettings', async (_event, payload) => {
     const detected = detectInstalledGoogleDriveRoot();
     if (detected) lib.settings.driveFolder = detected;
   }
-  if (typeof payload.driveAccessToken === 'string') {
-    lib.settings.driveAccessToken = payload.driveAccessToken.trim();
-  }
 
-  // Solo permitir activar el modo 'drive' si primero hay una cuenta de Google Drive conectada
+  const validToken = await getValidGoogleAccessToken(lib);
+
+  // Solo permitir activar el modo 'drive' si primero hay una cuenta de Google Drive autenticada por OAuth
   if (typeof payload.storageMode === 'string') {
-    if (payload.storageMode === 'drive' && !lib.settings.driveAccountName) {
+    if (payload.storageMode === 'drive' && (!lib.settings.driveAccountName || !validToken)) {
       lib.settings.storageMode = 'local';
     } else {
       lib.settings.storageMode = payload.storageMode === 'drive' ? 'drive' : 'local';
     }
   }
 
-  // Crear automáticamente la carpeta organizada para todas las músicas
+  // Crear o verificar automáticamente la carpeta organizada en Google Drive
   let createdFolderPath = '';
   if (lib.settings.driveFolder) {
     createdFolderPath = getOrganizedDriveFolderPath(lib.settings);
   }
-  if (lib.settings.driveAccessToken) {
+  if (validToken) {
     const folderId = await ensureGoogleDriveApiFolder(
       lib.settings.driveSubfolderName || 'SSpotify_Musica',
-      lib.settings.driveAccessToken,
+      validToken,
       lib.settings.driveApiFolderId
     );
     if (folderId) lib.settings.driveApiFolderId = folderId;
@@ -1328,11 +1501,15 @@ ipcMain.handle('drive:loginWindow', async () => {
   }
 
   const libCurrent = loadLibrary();
-  const defaultFolderName = libCurrent.settings?.driveSubfolderName || 'SSpotify_Musica';
+  const defaultFolderName = sanitizeFilename(
+    libCurrent.settings?.driveSubfolderName || 'SSpotify_Musica'
+  );
 
   return new Promise((resolve) => {
     let resolved = false;
-    const finish = (email, folderCustom, tokenCustom) => {
+    let redirectUri = '';
+
+    const finish = (resultObj) => {
       if (resolved) return;
       resolved = true;
       if (activeAuthServer) {
@@ -1342,310 +1519,196 @@ ipcMain.handle('drive:loginWindow', async () => {
         activeAuthServer = null;
       }
 
-      const finalEmail = (email || '').trim();
-      let updatedLib = null;
-
-      if (finalEmail) {
-        const lib = loadLibrary();
-        if (!lib.settings) lib.settings = {};
-        lib.settings.driveAccountName = finalEmail;
-        lib.settings.driveSubfolderName = sanitizeFilename(
-          (folderCustom || lib.settings.driveSubfolderName || 'SSpotify_Musica').trim()
-        );
-        if (tokenCustom && tokenCustom.trim()) {
-          lib.settings.driveAccessToken = tokenCustom.trim();
-        }
-        if (!lib.settings.driveFolder) {
-          const detected = detectInstalledGoogleDriveRoot();
-          if (detected) lib.settings.driveFolder = detected;
-        }
-        lib.settings.storageMode = 'drive';
-        getOrganizedDriveFolderPath(lib.settings);
-        saveLibrary(lib);
-        updatedLib = lib;
-
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.show();
-          mainWindow.focus();
-        }
+      if (resultObj && resultObj.ok && mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
       }
 
-      resolve({
-        ok: Boolean(finalEmail),
-        email: finalEmail,
-        library: updatedLib
-      });
+      resolve(
+        resultObj || {
+          ok: false,
+          email: '',
+          library: null
+        }
+      );
     };
 
-    const server = http.createServer((req, res) => {
+    const server = http.createServer(async (req, res) => {
       const reqUrl = new URL(req.url, 'http://127.0.0.1');
 
-      if (reqUrl.pathname === '/callback') {
-        const email = reqUrl.searchParams.get('email') || '';
-        const folder = reqUrl.searchParams.get('folder') || defaultFolderName;
-        const token = reqUrl.searchParams.get('token') || '';
+      if (reqUrl.pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
 
+      const errorParam = reqUrl.searchParams.get('error');
+      const codeParam = reqUrl.searchParams.get('code');
+
+      if (errorParam) {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(`<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <title>Autenticación Completada — SSpotify</title>
+  <title>Inicio de sesión cancelado — SSpotify</title>
   <style>
     body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: #0e0e11; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; }
-    .card { background: #18181d; border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 36px; width: 420px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
-    .check { width: 58px; height: 58px; border-radius: 50%; background: rgba(30,215,96,0.16); color: #1ed760; font-size: 30px; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
+    .card { background: #18181d; border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 36px; width: 420px; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.6); }
+    .icon { width: 56px; height: 56px; border-radius: 50%; background: rgba(239,68,68,0.16); color: #ef4444; font-size: 28px; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
+    h2 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 0; color: #a8a8b3; font-size: 14px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">✕</div>
+    <h2>Permiso denegado o cancelado</h2>
+    <p>No se otorgaron permisos a SSpotify para conectar tu cuenta de Google Drive.</p>
+  </div>
+  <script>setTimeout(() => { window.close(); }, 2500);</script>
+</body>
+</html>`);
+        finish({ ok: false, error: 'Cancelado por el usuario' });
+        return;
+      }
+
+      if (codeParam) {
+        try {
+          const tokenRes = await exchangeCodeForGoogleTokens(codeParam, redirectUri);
+          if (!tokenRes.ok || !tokenRes.accessToken) {
+            throw new Error(tokenRes.error || 'No se pudo obtener el token OAuth de Google');
+          }
+
+          const profile = await fetchGoogleDriveUserProfile(tokenRes.accessToken);
+          if (!profile.ok || !profile.email) {
+            throw new Error('No se pudo verificar el correo de la cuenta de Google Drive');
+          }
+
+          // Crear automáticamente la carpeta dedicada en el Google Drive real del usuario
+          const apiFolderId = await ensureGoogleDriveApiFolder(
+            defaultFolderName,
+            tokenRes.accessToken,
+            ''
+          );
+
+          const lib = loadLibrary();
+          if (!lib.settings) lib.settings = {};
+          lib.settings.driveAccountName = profile.email;
+          lib.settings.driveDisplayName = profile.displayName || '';
+          lib.settings.driveAccessToken = tokenRes.accessToken;
+          if (tokenRes.refreshToken) {
+            lib.settings.driveRefreshToken = tokenRes.refreshToken;
+          }
+          lib.settings.driveTokenExpiry = Date.now() + (tokenRes.expiresIn - 60) * 1000;
+          lib.settings.driveSubfolderName = defaultFolderName;
+          lib.settings.driveApiFolderId = apiFolderId || '';
+          if (!lib.settings.driveFolder) {
+            const detected = detectInstalledGoogleDriveRoot();
+            if (detected) lib.settings.driveFolder = detected;
+          }
+          lib.settings.storageMode = 'drive';
+          getOrganizedDriveFolderPath(lib.settings);
+          saveLibrary(lib);
+
+          const driveWebLink = apiFolderId
+            ? `https://drive.google.com/drive/folders/${apiFolderId}`
+            : 'https://drive.google.com/drive/my-drive';
+
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Google Drive Conectado — SSpotify</title>
+  <style>
+    body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: #0b0b0e; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; }
+    .card { background: #16161b; border: 1px solid rgba(255,255,255,0.12); border-radius: 18px; padding: 36px; width: 440px; text-align: center; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+    .check { width: 60px; height: 60px; border-radius: 50%; background: rgba(30,215,96,0.16); color: #1ed760; font-size: 30px; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; }
     h2 { margin: 0 0 8px; font-size: 21px; }
     p { margin: 0; color: #a8a8b3; font-size: 14px; line-height: 1.5; }
-    .sub { margin-top: 16px; padding: 10px 14px; background: rgba(56,189,248,0.12); color: #38bdf8; border-radius: 8px; font-size: 13px; font-weight: 600; }
+    .sub { margin-top: 16px; padding: 12px 14px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.28); color: #38bdf8; border-radius: 10px; font-size: 13px; font-weight: 600; }
+    .btn { display: inline-block; margin-top: 16px; padding: 10px 18px; border-radius: 99px; background: #1ed760; color: #050505; font-weight: 800; font-size: 13px; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="card">
     <div class="check">✓</div>
-    <h2>¡Google Drive conectado con éxito!</h2>
-    <p>Cuenta verificada: <strong>${email.replace(/[<>"']/g, '')}</strong></p>
-    <div class="sub">📁 Carpeta organizada activa: Mi unidad / ${folder.replace(/[<>"']/g, '')}</div>
-    <p style="margin-top:18px;font-size:12.5px;">Ya puedes cerrar esta pestaña y volver a la aplicación <strong>SSpotify</strong>.</p>
+    <h2>¡Cuenta autenticada con Google!</h2>
+    <p>Sesión verificada oficialmente como:<br/><strong style="color:#fff;">${profile.email.replace(/[<>"']/g, '')}</strong></p>
+    <div class="sub">📁 Carpeta creada en tu Google Drive:<br/>Mi unidad / ${defaultFolderName.replace(/[<>"']/g, '')}</div>
+    <a class="btn" href="${driveWebLink}" target="_blank">Ver carpeta en mi Google Drive</a>
+    <p style="margin-top:16px;font-size:12.5px;">Ya puedes cerrar esta ventana y volver a <strong>SSpotify</strong>.</p>
   </div>
-  <script>setTimeout(() => { window.close(); }, 1800);</script>
+  <script>setTimeout(() => { window.close(); }, 2400);</script>
 </body>
 </html>`);
-        finish(email, folder, token);
-        return;
-      }
 
-      // Página principal de autenticación en el navegador real del usuario (donde Google nunca bloquea por navegador integrado)
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(`<!DOCTYPE html>
+          finish({
+            ok: true,
+            email: profile.email,
+            folderId: apiFolderId,
+            library: lib
+          });
+        } catch (err) {
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.end(`<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Iniciar sesión con Google Drive — SSpotify</title>
+  <title>Error de autenticación — SSpotify</title>
   <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #0b0b0e;
-      color: #f5f5f7;
-      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      padding: 20px;
-    }
-    .auth-card {
-      background: #16161b;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
-      width: 460px;
-      max-width: 100%;
-      padding: 32px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-    }
-    .brand-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      margin-bottom: 20px;
-    }
-    .logo-circle {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #23232b;
-    }
-    .connect-arrows {
-      color: #a8a8b3;
-      font-size: 18px;
-      font-weight: 700;
-    }
-    h1 {
-      font-size: 21px;
-      font-weight: 700;
-      text-align: center;
-      margin: 0 0 6px;
-    }
-    .subtitle {
-      text-align: center;
-      font-size: 13.5px;
-      color: #a8a8b3;
-      margin: 0 0 22px;
-      line-height: 1.45;
-    }
-    .step-box {
-      background: #1f1f27;
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      border-radius: 12px;
-      padding: 14px 16px;
-      margin-bottom: 14px;
-    }
-    .step-label {
-      font-size: 11px;
-      font-weight: 800;
-      color: #38bdf8;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-bottom: 6px;
-      display: block;
-    }
-    .drive-open-btn {
-      width: 100%;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      background: #ffffff;
-      color: #1f1f1f;
-      border: none;
-      padding: 11px 16px;
-      border-radius: 99px;
-      font-size: 13.5px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: transform 0.1s;
-    }
-    .drive-open-btn:hover {
-      transform: scale(1.01);
-    }
-    .drive-status {
-      margin-top: 8px;
-      font-size: 12px;
-      color: #1ed760;
-      display: none;
-      text-align: center;
-      font-weight: 600;
-    }
-    label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: #c4c4ce;
-      margin-bottom: 6px;
-    }
-    input {
-      width: 100%;
-      background: #121217;
-      border: 1.5px solid rgba(255, 255, 255, 0.15);
-      color: #ffffff;
-      padding: 11px 13px;
-      border-radius: 8px;
-      font-size: 14px;
-      outline: none;
-      margin-bottom: 12px;
-    }
-    input:focus {
-      border-color: #38bdf8;
-    }
-    .perms {
-      font-size: 12.5px;
-      color: #a8a8b3;
-      margin: 12px 0 20px;
-      padding-left: 4px;
-      line-height: 1.6;
-    }
-    .perms div {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .submit-btn {
-      width: 100%;
-      background: #1ed760;
-      color: #050505;
-      border: none;
-      padding: 13px 20px;
-      border-radius: 99px;
-      font-size: 14.5px;
-      font-weight: 800;
-      cursor: pointer;
-      transition: filter 0.15s, transform 0.1s;
-    }
-    .submit-btn:hover {
-      filter: brightness(1.08);
-      transform: scale(1.01);
-    }
+    body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; background: #0e0e11; color: #fff; font-family: 'Segoe UI', system-ui, sans-serif; }
+    .card { background: #18181d; border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 36px; width: 420px; text-align: center; }
+    h2 { color: #ef4444; margin: 0 0 10px; }
+    p { color: #a8a8b3; font-size: 14px; }
   </style>
 </head>
 <body>
-  <div class="auth-card">
-    <div class="brand-row">
-      <div class="logo-circle">
-        <svg viewBox="0 0 24 24" width="24" height="24">
-          <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-          <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-          <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-          <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
-        </svg>
-      </div>
-      <span class="connect-arrows">↔</span>
-      <div class="logo-circle" style="color:#1ed760;">
-        <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
-          <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.35-1.434-5.305-1.76-8.786-.963-.335.077-.67-.133-.746-.469-.077-.336.132-.67.469-.746 3.809-.87 7.076-.496 9.713 1.115.293.18.386.563.207.856z"/>
-        </svg>
-      </div>
-    </div>
-
-    <h1>Conectar Google Drive con SSpotify</h1>
-    <p class="subtitle">Autenticación segura desde tu navegador web oficial para evitar bloqueos de seguridad de Google.</p>
-
-    <div class="step-box">
-      <span class="step-label">Paso 1 — Verificar sesión en tu navegador</span>
-      <button type="button" class="drive-open-btn" id="btnVerifyDrive">
-        <svg viewBox="0 0 24 24" width="17" height="17">
-          <path fill="#4285F4" d="M12 2L3.5 17h5l8.5-15h-5zm2.2 6.5l-4.2 7.5H22l-3.5-6-4.3-1.5zM2 18l2.5 4h13l2.5-4H2z"/>
-        </svg>
-        <span>Abrir mi Google Drive y verificar sesión</span>
-      </button>
-      <div class="drive-status" id="driveVerifiedMsg">✓ Ventana de Google Drive verificada en tu navegador</div>
-    </div>
-
-    <form action="/callback" method="GET" id="authForm">
-      <div class="step-box">
-        <span class="step-label">Paso 2 — Confirmar cuenta y carpeta de música</span>
-        <label for="emailInput">Correo de tu cuenta de Google Drive:</label>
-        <input type="email" id="emailInput" name="email" required placeholder="tu.correo@gmail.com" autofocus />
-
-        <label for="folderInput">Carpeta automática donde se guardará toda tu música:</label>
-        <input type="text" id="folderInput" name="folder" value="${defaultFolderName.replace(/[<>"']/g, '')}" required />
-      </div>
-
-      <div class="perms">
-        <div>✓ Se creará la carpeta dedicada para organizar todas tus canciones</div>
-        <div>✓ 0 MB ocupados en tu disco duro al usar el modo nube</div>
-      </div>
-
-      <button type="submit" class="submit-btn">Autorizar y Volver a SSpotify</button>
-    </form>
+  <div class="card">
+    <h2>No se pudo verificar la sesión</h2>
+    <p>${String(err.message || err).replace(/[<>"']/g, '')}</p>
   </div>
-
-  <script>
-    document.getElementById('btnVerifyDrive').addEventListener('click', () => {
-      window.open('https://drive.google.com/drive/my-drive', '_blank', 'width=940,height=680');
-      document.getElementById('driveVerifiedMsg').style.display = 'block';
-      document.getElementById('emailInput').focus();
-    });
-  </script>
 </body>
 </html>`);
+          finish({ ok: false, error: err.message });
+        }
+        return;
+      }
+
+      // Cualquier otra ruta redirige al login OAuth 2.0 oficial de Google
+      const googleOAuthUrl =
+        `https://accounts.google.com/o/oauth2/v2/auth` +
+        `?client_id=${encodeURIComponent(GOOGLE_OAUTH_CLIENT_ID)}` +
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&response_type=code` +
+        `&scope=${encodeURIComponent('https://www.googleapis.com/auth/drive')}` +
+        `&access_type=offline` +
+        `&prompt=${encodeURIComponent('consent select_account')}`;
+
+      res.writeHead(302, { Location: googleOAuthUrl });
+      res.end();
     });
 
     activeAuthServer = server;
     server.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
-      shell.openExternal(`http://127.0.0.1:${port}/auth`);
+      redirectUri = `http://127.0.0.1:${port}/`;
+      const googleOAuthUrl =
+        `https://accounts.google.com/o/oauth2/v2/auth` +
+        `?client_id=${encodeURIComponent(GOOGLE_OAUTH_CLIENT_ID)}` +
+        `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+        `&response_type=code` +
+        `&scope=${encodeURIComponent('https://www.googleapis.com/auth/drive')}` +
+        `&access_type=offline` +
+        `&prompt=${encodeURIComponent('consent select_account')}`;
+      shell.openExternal(googleOAuthUrl);
     });
 
     // Cerrar servidor tras 5 minutos si el usuario no completó el flujo
     setTimeout(() => {
-      if (!resolved) finish('', '', '');
+      if (!resolved) finish({ ok: false, error: 'Tiempo de espera agotado' });
     }, 5 * 60 * 1000);
   });
 });
@@ -1658,7 +1721,10 @@ ipcMain.handle('drive:logout', async () => {
   const lib = loadLibrary();
   if (!lib.settings) lib.settings = {};
   lib.settings.driveAccountName = '';
+  lib.settings.driveDisplayName = '';
   lib.settings.driveAccessToken = '';
+  lib.settings.driveRefreshToken = '';
+  lib.settings.driveTokenExpiry = 0;
   lib.settings.driveApiFolderId = '';
   lib.settings.storageMode = 'local';
   saveLibrary(lib);
@@ -1686,6 +1752,11 @@ ipcMain.handle('drive:openOrganizedFolder', async () => {
   if (organized && fs.existsSync(organized)) {
     shell.openPath(organized);
     return { ok: true, mode: 'local-drive', path: organized };
+  }
+  const folderId = lib.settings?.driveApiFolderId;
+  if (folderId) {
+    shell.openExternal(`https://drive.google.com/drive/folders/${folderId}`);
+    return { ok: true, mode: 'web-drive-folder', folderId };
   }
   shell.openExternal('https://drive.google.com/drive/my-drive');
   return { ok: true, mode: 'web-drive' };
@@ -1781,17 +1852,17 @@ ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
 ipcMain.handle('drive:freeLocalSpace', async (_event, { trackId }) => {
   const lib = loadLibrary();
   const driveAccount = (lib.settings?.driveAccountName || '').trim();
-  if (!driveAccount) {
+  const driveToken = await getValidGoogleAccessToken(lib);
+  if (!driveAccount || (!driveToken && !getOrganizedDriveFolderPath(lib.settings))) {
     return {
       ok: false,
       needAccount: true,
-      error: 'Primero debes conectar una cuenta de Google Drive para guardar música ahí.'
+      error: 'Primero debes iniciar sesión y autorizar tu cuenta de Google Drive.'
     };
   }
 
   const driveSubfolder = sanitizeFilename(lib.settings?.driveSubfolderName || 'SSpotify_Musica');
   const organizedDriveFolder = getOrganizedDriveFolderPath(lib.settings);
-  const driveToken = lib.settings?.driveAccessToken || '';
   let freedBytes = 0;
   let movedCount = 0;
 

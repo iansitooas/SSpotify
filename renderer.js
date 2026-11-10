@@ -1604,38 +1604,29 @@ driveSubfolderInput?.addEventListener('input', () => {
   }
 });
 
-// Iniciar sesión directamente con la página oficial de autenticación de Google Drive
+// Iniciar sesión directamente con la página oficial OAuth 2.0 de Google Drive (contraseña + permisos)
 btnLoginGoogleWindow?.addEventListener('click', async () => {
   if (btnLoginGoogleWindow) btnLoginGoogleWindow.disabled = true;
-  if (btnLoginGoogleText) btnLoginGoogleText.textContent = 'Esperando inicio de sesión en Google...';
-  showToast('Inicia sesión con tu cuenta de Google en la ventana emergente...');
+  if (btnLoginGoogleText) btnLoginGoogleText.textContent = 'Autorizando en Google...';
+  showToast('Inicia sesión con tu contraseña y acepta los permisos de Google Drive en tu navegador...');
 
   try {
     if (window.soundVault?.loginDriveWindow) {
       const res = await window.soundVault.loginDriveWindow();
-      if (res.ok && res.email) {
-        if (res.library) {
-          library = res.library;
-        } else {
-          const subfolder = driveSubfolderInput?.value.trim() || 'SSpotify_Musica';
-          library = await saveDriveSettingsSafe({
-            driveAccountName: res.email,
-            driveSubfolderName: subfolder,
-            storageMode: 'drive'
-          });
-        }
+      if (res.ok && res.email && res.library) {
+        library = res.library;
         const subfolder = library.settings?.driveSubfolderName || 'SSpotify_Musica';
         updateModalAccountConnectedState(res.email, `Mi unidad / ${subfolder}`);
         setModalModeCardSelection('drive');
         await refreshDriveStatsInModal();
         renderAll();
-        showToast(`✅ Cuenta "${res.email}" autenticada • Carpeta "${subfolder}" lista`);
+        showToast(`✅ Cuenta "${res.email}" verificada por Google • Carpeta "${subfolder}" creada en tu Drive`);
       } else {
-        showToast('Inicio de sesión cancelado');
+        showToast(res?.error || 'Inicio de sesión cancelado');
       }
     }
   } catch (err) {
-    showToast('No se pudo completar el inicio de sesión');
+    showToast('No se pudo completar el inicio de sesión con Google');
   } finally {
     if (btnLoginGoogleWindow) btnLoginGoogleWindow.disabled = false;
     if (btnLoginGoogleText) btnLoginGoogleText.textContent = 'Iniciar sesión con Google Drive';
