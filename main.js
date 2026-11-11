@@ -230,7 +230,11 @@ async function ensureFfmpeg(sendProgress) {
   try {
     const downloadUrl = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b5.0/win32-x64';
     const buf = await fetchUrlBuffer(downloadUrl);
-    fs.writeFileSync(FFMPEG_PATH, buf);
+    let finalBuf = buf;
+    if (buf && buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+      finalBuf = zlib.gunzipSync(buf);
+    }
+    fs.writeFileSync(FFMPEG_PATH, finalBuf);
     return FFMPEG_PATH;
   } catch {
     return '';
@@ -1028,6 +1032,67 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
       ? `${item.artist} - ${item.title}`
       : item.title
   );
+
+  // Reutilizar canciones ya descargadas: 0 duplicados en disco y 0 MB extra gastados
+  const initialLib = loadLibrary();
+  const satisfiesMode = (t) => {
+    if (mode === 'drive') {
+      return t.storageMode === 'drive' || (t.filePath && fs.existsSync(t.filePath));
+    }
+    // En modo local requiere obligatoriamente que el archivo exista en el disco de la PC
+    return Boolean(t.filePath && fs.existsSync(t.filePath));
+  };
+
+  const existingTrack = initialLib.tracks.find(
+    (t) =>
+      satisfiesMode(t) &&
+      (((t.title &&
+        t.title.toLowerCase().trim() === (item.title || cleanTitle).toLowerCase().trim() &&
+        t.artist &&
+        t.artist.toLowerCase().trim() === (item.artist || '').toLowerCase().trim())) ||
+      (t.filePath &&
+        path.basename(t.filePath, '.mp3').toLowerCase() === cleanTitle.toLowerCase()))
+  );
+
+  if (existingTrack) {
+    sendEvent({
+      type: 'item-progress',
+      index,
+      total,
+      title: item.title,
+      artist: item.artist,
+      percent: 100,
+      stage: 'Canción ya existente, vinculando a la playlist (0 MB)...'
+    });
+
+    if (playlistTargetName) {
+      let pl = initialLib.playlists.find(
+        (p) => p.name.toLowerCase() === playlistTargetName.toLowerCase()
+      );
+      if (!pl) {
+        pl = {
+          id: `pl_${Date.now()}`,
+          name: playlistTargetName,
+          description: 'Playlist descargada para reproducción offline',
+          trackIds: [],
+          createdAt: Date.now()
+        };
+        initialLib.playlists.push(pl);
+      }
+      if (!pl.trackIds.includes(existingTrack.id)) {
+        pl.trackIds.push(existingTrack.id);
+      }
+    }
+
+    saveLibrary(initialLib);
+    sendEvent({
+      type: 'item-complete',
+      index,
+      total,
+      track: existingTrack
+    });
+    return existingTrack;
+  }
 
   const targetSource = item.url
     ? item.url

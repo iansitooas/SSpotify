@@ -1500,10 +1500,12 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
     } else {
       showToast(`⚠️ ${res.downloadedCount} descargada(s), pero ${res.errors.length} fallaron`);
     }
+  } else if (res.downloadedCount === 0) {
+    showToast('⚠️ No se procesaron canciones');
   } else if (storageMode === 'drive') {
     showToast(`☁️ ${res.downloadedCount} canción(es) guardadas en Google Drive / Nube (Recuerda que requieren internet)`);
   } else {
-    showToast(`💾 Descarga lista (${res.downloadedCount} MP3 guardados en tu PC)`);
+    showToast(`💾 Descarga lista (${res.downloadedCount} MP3 en tu biblioteca)`);
   }
 }
 
