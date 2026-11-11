@@ -40,5 +40,10 @@ contextBridge.exposeInMainWorld('soundVault', {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('download:progress', handler);
     return () => ipcRenderer.removeListener('download:progress', handler);
+  },
+  onMediaKey: (callback) => {
+    const handler = (_event, action) => callback(action);
+    ipcRenderer.on('media:key', handler);
+    return () => ipcRenderer.removeListener('media:key', handler);
   }
 });

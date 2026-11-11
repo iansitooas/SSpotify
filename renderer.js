@@ -999,20 +999,22 @@ btnFavCurrent.addEventListener('click', async () => {
   renderAll();
 });
 
-btnPlayPause.addEventListener('click', () => {
+function togglePlay() {
   if (!audio.src) {
     const visible = getVisibleTracks();
     if (visible.length > 0) startPlaybackFromList(visible, 0);
     return;
   }
   if (audio.paused) {
-    audio.play();
+    audio.play().catch(() => {});
     if (activeJamRoom) broadcastJamTrackState('play');
   } else {
     audio.pause();
     if (activeJamRoom) broadcastJamTrackState('pause');
   }
-});
+}
+
+btnPlayPause.addEventListener('click', togglePlay);
 
 audio.addEventListener('play', () => {
   iconPlay.classList.add('hidden');
@@ -1070,6 +1072,103 @@ function playPrev() {
 
 btnNext.addEventListener('click', playNext);
 btnPrev.addEventListener('click', playPrev);
+
+// Atajos globales recibidos desde el proceso principal (Fn + F6/F7/F8 o Teclas Multimedia de Windows)
+if (window.soundVault && typeof window.soundVault.onMediaKey === 'function') {
+  window.soundVault.onMediaKey((action) => {
+    if (action === 'toggle-play') {
+      togglePlay();
+      showToast(audio.paused ? '⏸ Pausa' : '▶ Reproduciendo');
+    } else if (action === 'next-track') {
+      playNext();
+      showToast('⏭ Canción siguiente');
+    } else if (action === 'prev-track') {
+      playPrev();
+      showToast('⏮ Canción anterior');
+    } else if (action === 'pause') {
+      if (!audio.paused) {
+        audio.pause();
+        if (activeJamRoom) broadcastJamTrackState('pause');
+      }
+    }
+  });
+}
+
+// Atajos de teclado en ventana (Fn + F6/F7/F8, F6/F7/F8 directas, Barra espaciadora y Ctrl+Flechas estilo Spotify)
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+
+  // Teclas multimedia de hardware
+  if (e.code === 'MediaPlayPause' || e.key === 'MediaPlayPause') {
+    e.preventDefault();
+    togglePlay();
+    showToast(audio.paused ? '⏸ Pausa' : '▶ Reproduciendo');
+    return;
+  }
+  if (e.code === 'MediaTrackNext' || e.key === 'MediaTrackNext') {
+    e.preventDefault();
+    playNext();
+    showToast('⏭ Canción siguiente');
+    return;
+  }
+  if (e.code === 'MediaTrackPrevious' || e.key === 'MediaTrackPrevious') {
+    e.preventDefault();
+    playPrev();
+    showToast('⏮ Canción anterior');
+    return;
+  }
+
+  // Si está escribiendo en un buscador u otro input, no interferir
+  if (isInput) return;
+
+  // Fn + F7 / F7: Reproducir o Pausar (estilo Spotify)
+  if (e.code === 'F7' || e.key === 'F7') {
+    e.preventDefault();
+    togglePlay();
+    showToast(audio.paused ? '⏸ Pausa' : '▶ Reproduciendo');
+    return;
+  }
+
+  // Fn + F6 / F6: Canción Anterior (estilo Spotify)
+  if (e.code === 'F6' || e.key === 'F6') {
+    e.preventDefault();
+    playPrev();
+    showToast('⏮ Canción anterior');
+    return;
+  }
+
+  // Fn + F8 / F8: Canción Siguiente (estilo Spotify)
+  if (e.code === 'F8' || e.key === 'F8') {
+    e.preventDefault();
+    playNext();
+    showToast('⏭ Canción siguiente');
+    return;
+  }
+
+  // Barra espaciadora: Reproducir / Pausar
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    togglePlay();
+    return;
+  }
+
+  // Ctrl + Flecha Derecha: Siguiente canción
+  if (e.ctrlKey && (e.code === 'ArrowRight' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    playNext();
+    showToast('⏭ Canción siguiente');
+    return;
+  }
+
+  // Ctrl + Flecha Izquierda: Canción anterior
+  if (e.ctrlKey && (e.code === 'ArrowLeft' || e.key === 'ArrowLeft')) {
+    e.preventDefault();
+    playPrev();
+    showToast('⏮ Canción anterior');
+    return;
+  }
+});
 
 audio.addEventListener('ended', () => {
   if (repeatMode === 'one') {

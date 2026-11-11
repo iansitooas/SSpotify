@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, session } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1601,13 +1601,45 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
 
+function registerMediaGlobalShortcuts() {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
+
+  const bindings = [
+    { key: 'MediaPlayPause', action: 'toggle-play' },
+    { key: 'MediaNextTrack', action: 'next-track' },
+    { key: 'MediaPreviousTrack', action: 'prev-track' },
+    { key: 'MediaStop', action: 'pause' }
+  ];
+
+  bindings.forEach(({ key, action }) => {
+    try {
+      globalShortcut.register(key, () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('media:key', action);
+        }
+      });
+    } catch (e) {
+      console.warn(`No se pudo registrar shortcut global ${key}:`, e);
+    }
+  });
+}
+
 app.whenReady().then(() => {
   ensureWindowsShortcuts();
   createWindow();
+  registerMediaGlobalShortcuts();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('will-quit', () => {
+  try {
+    globalShortcut.unregisterAll();
+  } catch {}
 });
 
 app.on('window-all-closed', () => {
