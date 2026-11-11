@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('soundVault', {
   deletePlaylist: (playlistId) => ipcRenderer.invoke('playlist:delete', playlistId),
   toggleTrackInPlaylist: (data) => ipcRenderer.invoke('playlist:toggleTrack', data),
   deleteTrack: (data) => ipcRenderer.invoke('track:delete', data),
+  reorderPlaylistTracks: (data) => ipcRenderer.invoke('playlist:reorderTracks', data),
+  reorderLibraryTracks: (data) => ipcRenderer.invoke('library:reorderTracks', data),
   pickImageFile: (prefix) => ipcRenderer.invoke('image:pickFile', prefix),
   updateProfile: (data) => ipcRenderer.invoke('profile:update', data),
   publishJamEvent: (data) => ipcRenderer.invoke('jam:publish', data),

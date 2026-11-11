@@ -1730,6 +1730,31 @@ ipcMain.handle('playlist:delete', async (_event, playlistId) => {
   return lib;
 });
 
+ipcMain.handle('playlist:reorderTracks', async (_event, { playlistId, fromIndex, toIndex }) => {
+  const lib = loadLibrary();
+  const pl = lib.playlists.find((p) => p.id === playlistId);
+  if (pl && Array.isArray(pl.trackIds)) {
+    if (fromIndex >= 0 && fromIndex < pl.trackIds.length && toIndex >= 0 && toIndex < pl.trackIds.length) {
+      const [moved] = pl.trackIds.splice(fromIndex, 1);
+      pl.trackIds.splice(toIndex, 0, moved);
+      saveLibrary(lib);
+    }
+  }
+  return lib;
+});
+
+ipcMain.handle('library:reorderTracks', async (_event, { fromIndex, toIndex }) => {
+  const lib = loadLibrary();
+  if (Array.isArray(lib.tracks)) {
+    if (fromIndex >= 0 && fromIndex < lib.tracks.length && toIndex >= 0 && toIndex < lib.tracks.length) {
+      const [moved] = lib.tracks.splice(fromIndex, 1);
+      lib.tracks.splice(toIndex, 0, moved);
+      saveLibrary(lib);
+    }
+  }
+  return lib;
+});
+
 ipcMain.handle('playlist:toggleTrack', async (_event, { playlistId, trackId }) => {
   const lib = loadLibrary();
   const pl = lib.playlists.find((p) => p.id === playlistId);

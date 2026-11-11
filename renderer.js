@@ -398,6 +398,39 @@ function updatePlayingRowHighlight() {
 
 let cachedVisibleTracks = [];
 
+let draggedRowIdx = null;
+
+async function moveTrackPosition(fromIdx, toIdx) {
+  if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
+  if (!cachedVisibleTracks || fromIdx >= cachedVisibleTracks.length || toIdx >= cachedVisibleTracks.length) return;
+
+  if (currentFilterPlaylistId) {
+    const pl = library.playlists.find((p) => p.id === currentFilterPlaylistId);
+    if (!pl || !Array.isArray(pl.trackIds)) return;
+    const [moved] = pl.trackIds.splice(fromIdx, 1);
+    pl.trackIds.splice(toIdx, 0, moved);
+    renderTracksTable();
+    library = await window.soundVault.reorderPlaylistTracks({
+      playlistId: currentFilterPlaylistId,
+      fromIndex: fromIdx,
+      toIndex: toIdx
+    });
+    showToast(`Canción movida a la posición ${toIdx + 1}`);
+  } else if (!searchQueryFilter.trim()) {
+    if (!Array.isArray(library.tracks)) return;
+    const [moved] = library.tracks.splice(fromIdx, 1);
+    library.tracks.splice(toIdx, 0, moved);
+    renderTracksTable();
+    library = await window.soundVault.reorderLibraryTracks({
+      fromIndex: fromIdx,
+      toIndex: toIdx
+    });
+    showToast(`Canción movida a la posición ${toIdx + 1}`);
+  } else {
+    showToast('Para cambiar el orden, borra primero la búsqueda de texto');
+  }
+}
+
 function renderTracksTable() {
   totalTracksBadge.textContent = (library.tracks || []).length;
 
@@ -463,6 +496,52 @@ function renderTracksTable() {
     row.className = `track-row ${isPlayingThis ? 'playing' : ''}`;
     row.setAttribute('data-track-id', track.id);
     row.setAttribute('data-idx', String(idx));
+    row.setAttribute('draggable', 'true');
+
+    row.addEventListener('dragstart', (e) => {
+      draggedRowIdx = idx;
+      row.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(idx));
+    });
+
+    row.addEventListener('dragend', () => {
+      row.classList.remove('dragging');
+      document.querySelectorAll('.track-row').forEach((r) => {
+        r.classList.remove('drag-over-top', 'drag-over-bottom', 'dragging');
+      });
+      draggedRowIdx = null;
+    });
+
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (draggedRowIdx === null || draggedRowIdx === idx) return;
+      e.dataTransfer.dropEffect = 'move';
+
+      const rect = row.getBoundingClientRect();
+      const midpoint = rect.top + rect.height / 2;
+      const isTop = e.clientY < midpoint;
+      row.classList.toggle('drag-over-top', isTop);
+      row.classList.toggle('drag-over-bottom', !isTop);
+    });
+
+    row.addEventListener('dragleave', () => {
+      row.classList.remove('drag-over-top', 'drag-over-bottom');
+    });
+
+    row.addEventListener('drop', (e) => {
+      e.preventDefault();
+      row.classList.remove('drag-over-top', 'drag-over-bottom');
+      if (draggedRowIdx === null || draggedRowIdx === idx) return;
+
+      const rect = row.getBoundingClientRect();
+      const midpoint = rect.top + rect.height / 2;
+      const isTop = e.clientY < midpoint;
+      let targetIdx = isTop ? idx : idx + 1;
+      if (draggedRowIdx < targetIdx) targetIdx--;
+
+      moveTrackPosition(draggedRowIdx, targetIdx);
+    });
 
     const coverHtml = track.coverPath
       ? `<img src="${toFileUrl(track.coverPath)}" loading="lazy" decoding="async" alt="" />`
@@ -496,6 +575,16 @@ function renderTracksTable() {
         ${storageBadge}
       </div>
       <div class="track-actions-col">
+        <button class="btn-move-track-up" title="Subir posición (mover arriba)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polyline points="18 15 12 9 6 15"></polyline>
+          </svg>
+        </button>
+        <button class="btn-move-track-down" title="Bajar posición (mover abajo)">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
+            <polyline points="6 9 12 15 18 9"></polyline>
+          </svg>
+        </button>
         <select class="playlist-Assign-select" title="Añadir o quitar de una Playlist">
           <option value="">+ Playlist</option>
           ${playlistOptions}
@@ -565,6 +654,18 @@ tracksListEl.addEventListener('click', async (e) => {
   const idx = Number(row.getAttribute('data-idx'));
   const track = cachedVisibleTracks[idx];
   if (!track) return;
+
+  if (e.target.closest('.btn-move-track-up')) {
+    e.stopPropagation();
+    if (idx > 0) moveTrackPosition(idx, idx - 1);
+    return;
+  }
+
+  if (e.target.closest('.btn-move-track-down')) {
+    e.stopPropagation();
+    if (idx < cachedVisibleTracks.length - 1) moveTrackPosition(idx, idx + 1);
+    return;
+  }
 
   if (e.target.closest('.btn-folder')) {
     window.soundVault.showInExplorer(track.filePath);
