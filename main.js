@@ -544,6 +544,98 @@ async function resolveSpotifyItems(inputUrl) {
   };
 }
 
+function extractJsonFromYtDlp(stdout) {
+  if (!stdout || typeof stdout !== 'string') {
+    throw new Error('yt-dlp no devolvió ninguna salida');
+  }
+  const lines = stdout.trim().split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (line.startsWith('{') && line.endsWith('}')) {
+      try {
+        return JSON.parse(line);
+      } catch {}
+    }
+  }
+  const firstBrace = stdout.indexOf('{');
+  const lastBrace = stdout.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+    try {
+      return JSON.parse(stdout.slice(firstBrace, lastBrace + 1));
+    } catch {}
+  }
+  throw new Error('No se pudo procesar la información del video o playlist');
+}
+
+function parseYoutubeUrl(urlOrText) {
+  if (!urlOrText || typeof urlOrText !== 'string') return null;
+  let text = urlOrText.trim();
+
+  // Detectar y auto-completar URLs de YouTube sin https://
+  if (/^(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\//i.test(text)) {
+    if (!/^https?:\/\//i.test(text)) {
+      text = 'https://' + text;
+    }
+  } else {
+    return null;
+  }
+
+  try {
+    const u = new URL(text);
+    const host = u.hostname.toLowerCase();
+
+    // Shorts: /shorts/VIDEO_ID
+    const shortsMatch = u.pathname.match(/\/shorts\/([a-zA-Z0-9_-]{11})/i);
+    if (shortsMatch) {
+      const vid = shortsMatch[1];
+      return { type: 'video', id: vid, url: `https://www.youtube.com/watch?v=${vid}` };
+    }
+
+    // Embed: /embed/VIDEO_ID
+    const embedMatch = u.pathname.match(/\/embed\/([a-zA-Z0-9_-]{11})/i);
+    if (embedMatch) {
+      const vid = embedMatch[1];
+      return { type: 'video', id: vid, url: `https://www.youtube.com/watch?v=${vid}` };
+    }
+
+    // youtu.be/VIDEO_ID
+    if (host.includes('youtu.be')) {
+      const idPart = u.pathname.slice(1).split(/[/?#]/)[0];
+      if (idPart && idPart.length >= 11) {
+        const vid = idPart.slice(0, 11);
+        return { type: 'video', id: vid, url: `https://www.youtube.com/watch?v=${vid}` };
+      }
+    }
+
+    const listId = u.searchParams.get('list');
+    const videoId = u.searchParams.get('v');
+
+    // Si tiene videoId, preferimos descargar ese video (canción)
+    if (videoId && videoId.length >= 11) {
+      const vid = videoId.slice(0, 11);
+      return {
+        type: 'video',
+        id: vid,
+        listId: (listId && !listId.startsWith('RD') && !listId.startsWith('LL') && !listId.startsWith('WL')) ? listId : null,
+        url: `https://www.youtube.com/watch?v=${vid}`
+      };
+    }
+
+    // Si solo tiene list (es una playlist de YouTube)
+    if (listId) {
+      return {
+        type: 'playlist',
+        listId,
+        url: `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`
+      };
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // Run yt-dlp and collect stdout
 function runYtDlpJson(args) {
   return new Promise((resolve, reject) => {
@@ -601,6 +693,107 @@ async function resolveYoutubeOrSearch(queryOrUrl) {
     return searchCache.get(cacheKey);
   }
 
+  // 1. Soporte directo para enlaces de YouTube (video, shorts, youtu.be, playlist o music.youtube.com)
+  const ytInfo = parseYoutubeUrl(trimmed);
+  if (ytInfo) {
+    let result;
+    if (ytInfo.type === 'video') {
+      // Intento ultra rápido por oEmbed oficial de YouTube (<100ms sin subproceso)
+      try {
+        const oembedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytInfo.id}&format=json`;
+        const buf = await fetchUrlBuffer(oembedUrl);
+        const data = JSON.parse(buf.toString('utf8'));
+
+        let title = (data.title || 'Canción de YouTube').trim();
+        let artist = (data.author_name || 'YouTube').trim();
+
+        if (title.includes(' - ')) {
+          const parts = title.split(' - ');
+          artist = parts[0].trim();
+          title = parts.slice(1).join(' - ').trim();
+        }
+        title = title.replace(/\s*(\(|\[)(official\s*(music\s*)?video|video\s*oficial|audio\s*oficial|official\s*audio|lyric\s*video|letra|lyrics|hd|4k)(\)|\])/gi, '').trim();
+
+        const thumb = data.thumbnail_url || `https://i.ytimg.com/vi/${ytInfo.id}/hqdefault.jpg`;
+        result = {
+          sourceType: 'youtube-video',
+          collectionTitle: title || data.title,
+          targetPlaylistCleanName: '',
+          items: [
+            {
+              title: title || data.title,
+              artist: artist || 'YouTube',
+              duration: 0,
+              thumbnail: thumb,
+              url: ytInfo.url,
+              searchQuery: `${artist} - ${title} audio`
+            }
+          ]
+        };
+      } catch {
+        // Fallback con yt-dlp
+        await ensureYtDlp();
+        const out = await runYtDlpJson(['--no-playlist', '--dump-single-json', ytInfo.url]);
+        const data = extractJsonFromYtDlp(out);
+        const thumb = data.thumbnail || (data.id ? `https://i.ytimg.com/vi/${data.id}/hqdefault.jpg` : '');
+        result = {
+          sourceType: 'youtube-video',
+          collectionTitle: data.title || 'Video de YouTube',
+          targetPlaylistCleanName: '',
+          items: [
+            {
+              title: data.track || data.title || 'Canción',
+              artist: data.artist || data.uploader || data.channel || 'YouTube',
+              duration: data.duration || 0,
+              thumbnail: thumb,
+              url: ytInfo.url,
+              searchQuery: `${data.artist || data.uploader || ''} - ${data.title || ''} audio`
+            }
+          ]
+        };
+      }
+    } else if (ytInfo.type === 'playlist') {
+      await ensureYtDlp();
+      const out = await runYtDlpJson(['--flat-playlist', '--dump-single-json', ytInfo.url]);
+      const data = extractJsonFromYtDlp(out);
+      const entries = Array.isArray(data.entries) ? data.entries : [];
+      const items = entries
+        .filter((e) => e && (e.id || e.url))
+        .map((e) => {
+          const videoUrl = e.url?.startsWith('http')
+            ? e.url
+            : `https://www.youtube.com/watch?v=${e.id || e.url}`;
+          const thumb =
+            (Array.isArray(e.thumbnails) && e.thumbnails.length > 0
+              ? e.thumbnails[e.thumbnails.length - 1].url
+              : '') || (e.id ? `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg` : '');
+          return {
+            title: e.title || 'Pista de YouTube',
+            artist: e.uploader || e.channel || data.title || 'YouTube',
+            duration: e.duration || 0,
+            thumbnail: thumb,
+            url: videoUrl,
+            searchQuery: `${e.uploader || ''} - ${e.title || ''} audio`
+          };
+        });
+      result = {
+        sourceType: 'youtube-playlist',
+        collectionTitle: data.title || 'Playlist de YouTube',
+        targetPlaylistCleanName: data.title || 'Playlist de YouTube',
+        items
+      };
+    }
+
+    if (result) {
+      if (searchCache.size > 40) {
+        const firstKey = searchCache.keys().next().value;
+        searchCache.delete(firstKey);
+      }
+      searchCache.set(cacheKey, result);
+      return result;
+    }
+  }
+
   await ensureYtDlp();
   const isUrl = /^https?:\/\//i.test(trimmed);
 
@@ -608,9 +801,8 @@ async function resolveYoutubeOrSearch(queryOrUrl) {
   if (isUrl && trimmed.includes('spotify.com')) {
     result = await resolveSpotifyItems(trimmed);
   } else if (isUrl) {
-    // Check if YouTube URL (video or playlist)
     const out = await runYtDlpJson(['--flat-playlist', '--dump-single-json', trimmed]);
-    const data = JSON.parse(out.trim().split('\n').pop());
+    const data = extractJsonFromYtDlp(out);
 
     if (data._type === 'playlist' && Array.isArray(data.entries)) {
       const items = data.entries
@@ -624,7 +816,7 @@ async function resolveYoutubeOrSearch(queryOrUrl) {
               ? e.thumbnails[e.thumbnails.length - 1].url
               : '') || (e.id ? `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg` : '');
           return {
-            title: e.title || ' Pista de YouTube',
+            title: e.title || 'Pista de YouTube',
             artist: e.uploader || e.channel || data.title || 'YouTube',
             duration: e.duration || 0,
             thumbnail: thumb,
@@ -634,16 +826,17 @@ async function resolveYoutubeOrSearch(queryOrUrl) {
       result = {
         sourceType: 'youtube-playlist',
         collectionTitle: data.title || 'Playlist de YouTube',
+        targetPlaylistCleanName: data.title || 'Playlist de YouTube',
         items
       };
     } else {
-      // Single video
       const thumb =
         data.thumbnail ||
         (data.id ? `https://i.ytimg.com/vi/${data.id}/hqdefault.jpg` : '');
       result = {
         sourceType: 'youtube-video',
         collectionTitle: data.title || 'Video de YouTube',
+        targetPlaylistCleanName: '',
         items: [
           {
             title: data.track || data.title || 'Canción',
@@ -656,10 +849,10 @@ async function resolveYoutubeOrSearch(queryOrUrl) {
       };
     }
   } else {
-    // Search query on YouTube (top 12 results)
+    // Búsqueda de texto en YouTube (top 12 resultados)
     const out = await runYtDlpJson(['--flat-playlist', '--dump-single-json', `ytsearch12:${trimmed}`]);
-    const data = JSON.parse(out.trim().split('\n').pop());
-    const entries = data.entries || [];
+    const data = extractJsonFromYtDlp(out);
+    const entries = Array.isArray(data.entries) ? data.entries : [];
     const items = entries.map((e) => ({
       title: e.title || trimmed,
       artist: e.uploader || e.channel || 'YouTube',
