@@ -1,4 +1,9 @@
 node_modules/
 Descargas_MP3/
 data/
-bin/yt-dlp.exe
+bin/
+build-portable/
+SSpotify-Portable.zip
+*.exe
+log.txt
+*.log
