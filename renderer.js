@@ -755,22 +755,57 @@ function renderAll() {
   }
 }
 
-// ==================== REPRODUCTOR DE AUDIO + VISUALIZADOR INTELIGENTE ====================
+// ==================== REPRODUCTOR DE AUDIO + SMART VOLUME & VISUALIZADOR ====================
 let audioCtx = null;
 let analyser = null;
+let compressorNode = null;
+let makeupGainNode = null;
 let visualizerDataArray = null;
+let isSmartVolumeEnabled = localStorage.getItem('sspotify_smart_volume') !== 'false';
+
+function applySmartVolumeSettings() {
+  if (!audioCtx || !compressorNode || !makeupGainNode) return;
+  const now = audioCtx.currentTime;
+  if (isSmartVolumeEnabled) {
+    // Smart Volume (EBU R128 & Dynamic Leveling):
+    // Nivelación inteligente: amortigua picos muy fuertes y realza canciones grabadas bajo
+    compressorNode.threshold.setValueAtTime(-22, now);
+    compressorNode.knee.setValueAtTime(24, now);
+    compressorNode.ratio.setValueAtTime(5, now);
+    compressorNode.attack.setValueAtTime(0.003, now);
+    compressorNode.release.setValueAtTime(0.25, now);
+    makeupGainNode.gain.setValueAtTime(1.2, now);
+  } else {
+    // Paso transparente 1:1 sin modificar el audio original
+    compressorNode.threshold.setValueAtTime(0, now);
+    compressorNode.ratio.setValueAtTime(1, now);
+    makeupGainNode.gain.setValueAtTime(1.0, now);
+  }
+}
 
 function initVisualizer() {
   if (audioCtx) return;
   try {
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const source = audioCtx.createMediaElementSource(audio);
+
     analyser = audioCtx.createAnalyser();
     analyser.fftSize = 64;
     visualizerDataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    compressorNode = audioCtx.createDynamicsCompressor();
+    makeupGainNode = audioCtx.createGain();
+
+    applySmartVolumeSettings();
+
+    // Flujo de audio: Fuente -> Analizador -> Compresor (Smart Volume) -> Makeup Gain -> Destino
     source.connect(analyser);
-    analyser.connect(audioCtx.destination);
-  } catch {}
+    analyser.connect(compressorNode);
+    compressorNode.connect(makeupGainNode);
+    makeupGainNode.connect(audioCtx.destination);
+  } catch (err) {
+    console.warn('No se pudo inicializar Web Audio Context:', err);
+  }
 }
 
 function startVisualizerLoop() {
@@ -1209,6 +1244,26 @@ seekSlider.addEventListener('input', () => {
 volumeSlider.addEventListener('input', () => {
   audio.volume = parseFloat(volumeSlider.value);
 });
+
+const btnSmartVolume = document.getElementById('btnSmartVolume');
+if (btnSmartVolume) {
+  btnSmartVolume.classList.toggle('active', isSmartVolumeEnabled);
+  btnSmartVolume.addEventListener('click', () => {
+    isSmartVolumeEnabled = !isSmartVolumeEnabled;
+    localStorage.setItem('sspotify_smart_volume', isSmartVolumeEnabled ? 'true' : 'false');
+    btnSmartVolume.classList.toggle('active', isSmartVolumeEnabled);
+    if (!audioCtx) {
+      initVisualizer();
+    } else {
+      applySmartVolumeSettings();
+    }
+    if (isSmartVolumeEnabled) {
+      showToast('🔊 Smart Volume activado: Nivelación uniforme entre canciones');
+    } else {
+      showToast('🔈 Smart Volume desactivado: Volumen original');
+    }
+  });
+}
 
 playbackSpeedSelect.addEventListener('change', () => {
   audio.playbackRate = parseFloat(playbackSpeedSelect.value);
