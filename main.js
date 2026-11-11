@@ -270,6 +270,129 @@ function parseSpotifyUrlInfo(inputUrl) {
   }
 }
 
+let spotifyWebTokenCache = { token: '', expiry: 0 };
+
+async function getSpotifyWebAccessToken() {
+  if (spotifyWebTokenCache.token && Date.now() < spotifyWebTokenCache.expiry) {
+    return spotifyWebTokenCache.token;
+  }
+
+  try {
+    const token = await new Promise((resolve) => {
+      let done = false;
+      const ses = session.fromPartition('persist:spotify_anon_session');
+
+      const timer = setTimeout(() => {
+        if (!done) {
+          done = true;
+          try { probeWin.destroy(); } catch {}
+          resolve('');
+        }
+      }, 5000);
+
+      const filter = { urls: ['https://*.spotify.com/*'] };
+      const onHeaders = (details, callback) => {
+        const auth = details.requestHeaders?.authorization || details.requestHeaders?.Authorization;
+        if (auth && auth.startsWith('Bearer ') && !done) {
+          done = true;
+          clearTimeout(timer);
+          const t = auth.slice(7).trim();
+          try { probeWin.destroy(); } catch {}
+          resolve(t);
+        }
+        callback({ requestHeaders: details.requestHeaders });
+      };
+
+      ses.webRequest.onBeforeSendHeaders(filter, onHeaders);
+
+      const probeWin = new BrowserWindow({
+        show: false,
+        width: 320,
+        height: 240,
+        webPreferences: {
+          session: ses,
+          images: false
+        }
+      });
+
+      probeWin.loadURL('https://open.spotify.com/').catch(() => {});
+    });
+
+    if (token) {
+      spotifyWebTokenCache = { token, expiry: Date.now() + 45 * 60 * 1000 };
+      return token;
+    }
+  } catch {}
+
+  return '';
+}
+
+async function fetchAllSpotifyPlaylistTracks(playlistId, accessToken, defaultCover = '') {
+  const items = [];
+  let nextUrl = `https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100`;
+
+  while (nextUrl) {
+    const data = await new Promise((resolve) => {
+      try {
+        const u = new URL(nextUrl);
+        const req = https.request(
+          u,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36'
+            }
+          },
+          (res) => {
+            let raw = '';
+            res.on('data', (c) => (raw += c.toString('utf8')));
+            res.on('end', () => {
+              try {
+                resolve(JSON.parse(raw));
+              } catch {
+                resolve(null);
+              }
+            });
+          }
+        );
+        req.on('error', () => resolve(null));
+        req.end();
+      } catch {
+        resolve(null);
+      }
+    });
+
+    if (!data || !Array.isArray(data.items) || data.items.length === 0) break;
+
+    for (const entry of data.items) {
+      const track = entry?.track;
+      if (!track || !track.name) continue;
+      const title = track.name;
+      const artist = Array.isArray(track.artists)
+        ? track.artists.map((a) => a.name).join(', ')
+        : 'Artista';
+      const durationSec = track.duration_ms ? Math.round(track.duration_ms / 1000) : 0;
+      const thumb =
+        (Array.isArray(track.album?.images) && track.album.images.length > 0
+          ? track.album.images[0].url
+          : '') || defaultCover;
+      items.push({
+        title,
+        artist,
+        duration: durationSec,
+        thumbnail: thumb,
+        searchQuery: `${artist} - ${title} audio`
+      });
+    }
+
+    nextUrl = data.next || null;
+  }
+
+  return items;
+}
+
 async function resolveSpotifyItems(inputUrl) {
   const info = parseSpotifyUrlInfo(inputUrl);
   if (!info) {
@@ -311,7 +434,7 @@ async function resolveSpotifyItems(inputUrl) {
         // Playlist or Album
         const collectionTitle = entity.title || entity.name || 'Playlist de Spotify';
         const trackList = entity.trackList || [];
-        const items = trackList.map((t) => {
+        let items = trackList.map((t) => {
           const title = t.title || 'Canción';
           const artist = (t.subtitle || '').replace(/\u00a0/g, ' ').trim();
           const durationSec = t.duration ? Math.round(t.duration / 1000) : 0;
@@ -323,6 +446,20 @@ async function resolveSpotifyItems(inputUrl) {
             searchQuery: `${artist} - ${title} audio`
           };
         });
+
+        // Si es una playlist, obtener TODAS las canciones sin límite de 100 mediante paginación completa
+        if (info.type === 'playlist') {
+          try {
+            const token = await getSpotifyWebAccessToken();
+            if (token) {
+              const fullList = await fetchAllSpotifyPlaylistTracks(info.id, token, defaultCover);
+              if (fullList.length > items.length) {
+                items = fullList;
+              }
+            }
+          } catch {}
+        }
+
         if (items.length > 0) {
           return {
             sourceType: `spotify-${info.type}`,
