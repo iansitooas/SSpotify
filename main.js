@@ -202,12 +202,53 @@ function fetchUrlBuffer(url, headers = {}) {
   });
 }
 
+async function ensureFfmpeg(sendProgress) {
+  if (fs.existsSync(FFMPEG_PATH)) {
+    return FFMPEG_PATH;
+  }
+  try {
+    const systemFfmpeg = await new Promise((resolve) => {
+      exec('where ffmpeg', (err, stdout) => {
+        if (!err && stdout.trim()) resolve(stdout.trim().split(/\r?\n/)[0]);
+        else resolve('');
+      });
+    });
+    if (systemFfmpeg && fs.existsSync(systemFfmpeg)) {
+      return systemFfmpeg;
+    }
+  } catch {}
+
+  if (sendProgress) {
+    try {
+      sendProgress({
+        type: 'item-progress',
+        percent: 25,
+        stage: 'Instalando conversor de MP3 (ffmpeg.exe)...'
+      });
+    } catch {}
+  }
+  try {
+    const downloadUrl = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b5.0/win32-x64';
+    const buf = await fetchUrlBuffer(downloadUrl);
+    fs.writeFileSync(FFMPEG_PATH, buf);
+    return FFMPEG_PATH;
+  } catch {
+    return '';
+  }
+}
+
 async function ensureYtDlp(sendProgress) {
+  ensureDirectories();
+  await ensureFfmpeg(sendProgress);
   if (fs.existsSync(YTDLP_PATH)) {
     return YTDLP_PATH;
   }
   if (sendProgress) {
-    sendProgress({ status: 'Descargando motor yt-dlp.exe por primera vez...', percent: 5 });
+    sendProgress({
+      type: 'item-progress',
+      percent: 10,
+      stage: 'Descargando motor yt-dlp.exe por primera vez...'
+    });
   }
   const downloadUrl = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe';
   const buf = await fetchUrlBuffer(downloadUrl);
@@ -961,6 +1002,22 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
         if (cancelQueueRequested) {
           return reject(new Error('Descarga cancelada por el usuario'));
         }
+        if (!fs.existsSync(finalMp3Path)) {
+          try {
+            const files = fs.readdirSync(outFolder);
+            const downloaded = files.find(
+              (f) => f.startsWith(cleanTitle) && /\.(mp3|m4a|webm|opus|ogg|aac)$/i.test(f)
+            );
+            if (downloaded) {
+              const fullCandidate = path.join(outFolder, downloaded);
+              if (path.resolve(fullCandidate) !== path.resolve(finalMp3Path)) {
+                fs.copyFileSync(fullCandidate, finalMp3Path);
+                try { fs.unlinkSync(fullCandidate); } catch {}
+              }
+            }
+          } catch {}
+        }
+
         if (code !== 0 && !fs.existsSync(finalMp3Path)) {
           return reject(new Error(stderrLog.trim() || `Error al descargar ${item.title}`));
         }
