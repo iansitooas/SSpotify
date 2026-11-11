@@ -20,6 +20,7 @@ const DOWNLOADS_DIR = path.join(APP_ROOT, 'Descargas_MP3');
 const COVERS_DIR = path.join(DATA_DIR, 'covers');
 const BIN_DIR = path.join(APP_ROOT, 'bin');
 const YTDLP_PATH = path.join(BIN_DIR, 'yt-dlp.exe');
+const FFMPEG_PATH = path.join(BIN_DIR, 'ffmpeg.exe');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
 const ICON_PATH = path.join(APP_ROOT, 'assets', 'icon.ico');
 const DEFAULT_GITHUB_REPO = 'iansitooas/SSpotify';
@@ -908,11 +909,14 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
         '--audio-quality',
         '0',
         '--add-metadata',
-        '--newline',
-        '-o',
-        tempOutputTemplate,
-        targetSource
+        '--newline'
       ];
+
+      if (fs.existsSync(BIN_DIR)) {
+        args.push('--ffmpeg-location', BIN_DIR);
+      }
+
+      args.push('-o', tempOutputTemplate, targetSource);
 
       const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
       activeDownloadProcess = proc;

@@ -1494,7 +1494,13 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
   }
   autoPlayAfterNextDownload = false;
   autoPlayItem = null;
-  if (storageMode === 'drive') {
+  if (res.errors && res.errors.length > 0) {
+    if (res.downloadedCount === 0) {
+      showToast(`⚠️ No se pudo descargar: ${res.errors[0].error || 'Error al procesar el audio'}`);
+    } else {
+      showToast(`⚠️ ${res.downloadedCount} descargada(s), pero ${res.errors.length} fallaron`);
+    }
+  } else if (storageMode === 'drive') {
     showToast(`☁️ ${res.downloadedCount} canción(es) guardadas en Google Drive / Nube (Recuerda que requieren internet)`);
   } else {
     showToast(`💾 Descarga lista (${res.downloadedCount} MP3 guardados en tu PC)`);
@@ -1515,6 +1521,8 @@ window.soundVault.onDownloadProgress((evt) => {
       library = lib;
       renderAll();
     });
+  } else if (evt.type === 'item-error') {
+    showToast(`⚠️ Error en "${evt.title}": ${evt.error || 'No se pudo convertir a MP3'}`);
   } else if (evt.type === 'queue-finished') {
     setTimeout(() => {
       downloadProgressBox.classList.add('hidden');
