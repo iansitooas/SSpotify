@@ -62,11 +62,40 @@ function ensureWindowsShortcuts() {
   } catch {}
 }
 
+function getValidDownloadFolder(configured) {
+  if (configured && typeof configured === 'string') {
+    try {
+      if (!fs.existsSync(configured)) {
+        fs.mkdirSync(configured, { recursive: true });
+      }
+      fs.accessSync(configured, fs.constants.W_OK);
+      return configured;
+    } catch {}
+  }
+  try {
+    if (!fs.existsSync(DOWNLOADS_DIR)) {
+      fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+    }
+    fs.accessSync(DOWNLOADS_DIR, fs.constants.W_OK);
+    return DOWNLOADS_DIR;
+  } catch {
+    const userMusic = path.join(os.homedir(), 'Music', 'SSpotify_Descargas');
+    try {
+      if (!fs.existsSync(userMusic)) fs.mkdirSync(userMusic, { recursive: true });
+      return userMusic;
+    } catch {
+      return os.tmpdir();
+    }
+  }
+}
+
 function ensureDirectories() {
   [DATA_DIR, DOWNLOADS_DIR, COVERS_DIR, BIN_DIR].forEach((dir) => {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    } catch {}
   });
   if (!fs.existsSync(LIBRARY_FILE)) {
     const initialData = {
@@ -81,11 +110,13 @@ function ensureDirectories() {
         }
       ],
       settings: {
-        downloadFolder: DOWNLOADS_DIR,
+        downloadFolder: getValidDownloadFolder(DOWNLOADS_DIR),
         audioQuality: '0' // 0 = best (320kbps MP3)
       }
     };
-    fs.writeFileSync(LIBRARY_FILE, JSON.stringify(initialData, null, 2), 'utf8');
+    try {
+      fs.writeFileSync(LIBRARY_FILE, JSON.stringify(initialData, null, 2), 'utf8');
+    } catch {}
   }
 }
 
@@ -129,6 +160,9 @@ function loadLibrary(forceDisk = false) {
     if (data.settings.storageMode === 'drive' && !data.settings.driveAccountName) {
       data.settings.storageMode = 'local';
     }
+    // Auto-corregir rutas guardadas de otras computadoras (evita error EPERM)
+    data.settings.downloadFolder = getValidDownloadFolder(data.settings.downloadFolder);
+
     if (!data.profile) {
       data.profile = {
         id: 'SSP-' + Math.random().toString(36).substring(2, 6).toUpperCase(),
@@ -136,6 +170,22 @@ function loadLibrary(forceDisk = false) {
         avatarPath: ''
       };
     }
+    // Re-vincular archivos en la carpeta de descargas actual si la ruta absoluta anterior pertenecía a otra PC
+    const safeDl = data.settings.downloadFolder;
+    data.tracks.forEach((t) => {
+      if (t.filePath && !fs.existsSync(t.filePath)) {
+        const localCandidate = path.join(safeDl, path.basename(t.filePath));
+        if (fs.existsSync(localCandidate)) {
+          t.filePath = localCandidate;
+        }
+      }
+      if (t.coverPath && !fs.existsSync(t.coverPath)) {
+        const localCover = path.join(COVERS_DIR, path.basename(t.coverPath));
+        if (fs.existsSync(localCover)) {
+          t.coverPath = localCover;
+        }
+      }
+    });
     // Keep Drive/Cloud tracks (0 MB local) + Local tracks whose file exists on disk
     data.tracks = data.tracks.filter(
       (t) => t.storageMode === 'drive' || (t.filePath && fs.existsSync(t.filePath))
@@ -1127,14 +1177,18 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
   } else {
     // Si es Local, Carpeta de Google Drive o Subida por API a Google Drive
     const isTempForApi = mode === 'drive' && driveToken && !organizedDriveFolder;
-    const outFolder = isTempForApi
+    let outFolder = isTempForApi
       ? os.tmpdir()
       : mode === 'drive' && organizedDriveFolder
         ? organizedDriveFolder
-        : lib.settings?.downloadFolder || DOWNLOADS_DIR;
+        : getValidDownloadFolder(lib.settings?.downloadFolder);
 
-    if (!fs.existsSync(outFolder)) {
-      fs.mkdirSync(outFolder, { recursive: true });
+    try {
+      if (!fs.existsSync(outFolder)) {
+        fs.mkdirSync(outFolder, { recursive: true });
+      }
+    } catch {
+      outFolder = getValidDownloadFolder(DOWNLOADS_DIR);
     }
 
     finalMp3Path = path.join(outFolder, `${cleanTitle}.mp3`);
@@ -1709,9 +1763,8 @@ ipcMain.handle('track:delete', async (_event, { trackId, deleteFile }) => {
 
 ipcMain.handle('folder:openDownloads', async () => {
   const lib = loadLibrary();
-  const folder = lib.settings?.downloadFolder || DOWNLOADS_DIR;
-  if (!fs.existsSync(folder)) fs.mkdirSync(folder, { recursive: true });
-  shell.openPath(folder);
+  const folder = getValidDownloadFolder(lib.settings?.downloadFolder);
+  if (fs.existsSync(folder)) shell.openPath(folder);
   return { ok: true };
 });
 
