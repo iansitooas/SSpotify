@@ -1218,6 +1218,8 @@ audio.addEventListener('timeupdate', () => {
   if (!isNaN(audio.duration) && audio.duration > 0) {
     seekSlider.max = audio.duration;
     seekSlider.value = audio.currentTime;
+    const seekPct = (audio.currentTime / audio.duration) * 100;
+    seekSlider.style.setProperty('--range-progress', `${seekPct.toFixed(1)}%`);
 
     const curSec = Math.floor(audio.currentTime);
     const totSec = Math.floor(audio.duration);
@@ -1239,11 +1241,85 @@ seekSlider.addEventListener('change', () => {
 
 seekSlider.addEventListener('input', () => {
   audio.currentTime = parseFloat(seekSlider.value);
+  if (!isNaN(audio.duration) && audio.duration > 0) {
+    const seekPct = (seekSlider.value / audio.duration) * 100;
+    seekSlider.style.setProperty('--range-progress', `${seekPct.toFixed(1)}%`);
+  }
 });
 
+const btnVolumeMute = document.getElementById('btnVolumeMute');
+const iconVolHigh = document.getElementById('iconVolHigh');
+const iconVolLow = document.getElementById('iconVolLow');
+const iconVolMute = document.getElementById('iconVolMute');
+const volumePctText = document.getElementById('volumePctText');
+let lastNonZeroVolume = parseFloat(localStorage.getItem('sspotify_saved_volume') || '0.9');
+
+function updateVolumeUI(val) {
+  const pct = Math.round(val * 100);
+  volumeSlider.value = val;
+  volumeSlider.style.setProperty('--range-progress', `${pct}%`);
+  if (volumePctText) volumePctText.textContent = `${pct}%`;
+
+  if (iconVolHigh && iconVolLow && iconVolMute) {
+    if (val <= 0.001) {
+      iconVolHigh.classList.add('hidden');
+      iconVolLow.classList.add('hidden');
+      iconVolMute.classList.remove('hidden');
+    } else if (val < 0.5) {
+      iconVolHigh.classList.add('hidden');
+      iconVolLow.classList.remove('hidden');
+      iconVolMute.classList.add('hidden');
+    } else {
+      iconVolHigh.classList.remove('hidden');
+      iconVolLow.classList.add('hidden');
+      iconVolMute.classList.add('hidden');
+    }
+  }
+}
+
+// Inicializar barra de volumen al arrancar
+const initialVolume = parseFloat(volumeSlider.value || '0.9');
+audio.volume = initialVolume;
+updateVolumeUI(initialVolume);
+
 volumeSlider.addEventListener('input', () => {
-  audio.volume = parseFloat(volumeSlider.value);
+  const val = parseFloat(volumeSlider.value);
+  audio.volume = val;
+  if (val > 0) lastNonZeroVolume = val;
+  localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
+  updateVolumeUI(val);
 });
+
+if (btnVolumeMute) {
+  btnVolumeMute.addEventListener('click', () => {
+    if (audio.volume > 0.001) {
+      lastNonZeroVolume = audio.volume;
+      localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
+      audio.volume = 0;
+      updateVolumeUI(0);
+      showToast('🔇 Silenciado');
+    } else {
+      const restored = lastNonZeroVolume > 0.05 ? lastNonZeroVolume : 0.9;
+      audio.volume = restored;
+      updateVolumeUI(restored);
+      showToast(`🔊 Volumen: ${Math.round(restored * 100)}%`);
+    }
+  });
+}
+
+const volumeBox = document.querySelector('.sp-volume-box');
+if (volumeBox) {
+  volumeBox.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.05 : -0.05;
+    let newVol = Math.max(0, Math.min(1, parseFloat(volumeSlider.value) + step));
+    newVol = Math.round(newVol * 100) / 100;
+    audio.volume = newVol;
+    if (newVol > 0) lastNonZeroVolume = newVol;
+    localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
+    updateVolumeUI(newVol);
+  }, { passive: false });
+}
 
 const btnSmartVolume = document.getElementById('btnSmartVolume');
 if (btnSmartVolume) {

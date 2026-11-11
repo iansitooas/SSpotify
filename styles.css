@@ -1525,22 +1525,27 @@ body {
 
 /* ==================== BOTTOM PLAYER BAR (UNIFIED) ==================== */
 .sp-player-bar {
-  height: 78px;
+  height: 80px;
   background: var(--sp-black);
   border-top: 1px solid var(--sp-border);
-  display: grid;
-  grid-template-columns: 300px 1fr 300px;
+  display: flex;
   align-items: center;
-  padding: 0 18px;
+  justify-content: space-between;
+  padding: 0 20px;
   gap: 16px;
   flex-shrink: 0;
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .sp-now-playing {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-width: 0;
+  min-width: 180px;
+  max-width: 320px;
+  width: 30%;
+  flex-shrink: 0;
 }
 
 .sp-np-cover {
@@ -1693,20 +1698,63 @@ input[type='range'] {
   height: 4px;
   border-radius: 99px;
   cursor: pointer;
-  flex: 1;
+  outline: none;
 }
 
-input[type='range']:hover {
-  background: var(--sp-accent);
+/* Custom Range Sliders con relleno de progreso dinámico estilo Spotify */
+input[type='range'].sp-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 99px;
+  cursor: pointer;
+  outline: none;
+  background: linear-gradient(
+    to right,
+    var(--sp-white) 0%,
+    var(--sp-white) var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.22) var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  transition: height 0.12s ease;
 }
 
-input[type='range']::-webkit-slider-thumb {
+input[type='range'].sp-range:hover {
+  height: 6px;
+  background: linear-gradient(
+    to right,
+    var(--sp-accent, #1db954) 0%,
+    var(--sp-accent, #1db954) var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.35) var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.35) 100%
+  );
+}
+
+input[type='range'].sp-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--sp-white);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+input[type='range'].sp-range:hover::-webkit-slider-thumb {
+  opacity: 1;
+  transform: scale(1.15);
+}
+
+.sp-player-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  max-width: 580px;
+  min-width: 220px;
 }
 
 .sp-player-right {
@@ -1714,39 +1762,103 @@ input[type='range']::-webkit-slider-thumb {
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
+  min-width: 210px;
+  max-width: 340px;
+  width: 30%;
+  flex-shrink: 0;
+}
+
+.sp-speed-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .sp-speed-box select {
-  background: var(--sp-elevated);
-  color: var(--sp-subdued);
-  border: 1px solid var(--sp-border);
-  padding: 4px 8px;
-  border-radius: 5px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 4px 22px 4px 10px;
+  border-radius: 999px;
   font-size: 11.5px;
+  font-weight: 600;
   outline: none;
   cursor: pointer;
+  transition: all 0.2s ease;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5' fill='none'%3E%3Cpath d='M1 1L4 4L7 1' stroke='%23a8a8b3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
 }
 
 .sp-speed-box select:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.3);
   color: var(--sp-white);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.sp-speed-box select:focus {
+  border-color: var(--sp-accent);
 }
 
 .sp-volume-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 115px;
+  flex-shrink: 0;
+  position: relative;
 }
 
-.sp-volume-box svg {
-  width: 16px;
-  height: 16px;
+.sp-vol-icon-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   color: var(--sp-subdued);
+  transition: color 0.15s ease, transform 0.15s ease;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+}
+
+.sp-vol-icon-btn:hover {
+  color: var(--sp-white);
+  transform: scale(1.12);
+}
+
+.sp-vol-icon-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
+.sp-volume-slider {
+  width: 90px;
+  min-width: 60px;
+  flex-shrink: 0;
+}
+
+.sp-vol-pct {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sp-subdued);
+  font-variant-numeric: tabular-nums;
+  min-width: 28px;
+  text-align: right;
+  user-select: none;
 }
 
 #btnSmartVolume {
   position: relative;
   transition: transform 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
 }
 
 #btnSmartVolume:hover {
