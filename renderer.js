@@ -2474,10 +2474,42 @@ btnCloseMobileModal?.addEventListener('click', () => {
   modalMobile?.classList.add('hidden');
 });
 
+// ==================== AVISO DE BIENVENIDA Y ALMACENAMIENTO (PRIMERA VEZ) ====================
+const modalWelcomeNotice = document.getElementById('modalWelcomeNotice');
+const btnWelcomeDismiss = document.getElementById('btnWelcomeDismiss');
+const btnWelcomeConfigDrive = document.getElementById('btnWelcomeConfigDrive');
+
+function checkAndShowWelcomeNotice() {
+  const seenLocal = localStorage.getItem('sspotify_welcome_notice_seen');
+  const seenSettings = library?.settings?.welcomeNoticeSeen;
+  if (!seenLocal && !seenSettings) {
+    if (modalWelcomeNotice) {
+      modalWelcomeNotice.classList.remove('hidden');
+    }
+  }
+}
+
+function dismissWelcomeNotice(andOpenDrive = false) {
+  try {
+    localStorage.setItem('sspotify_welcome_notice_seen', 'true');
+  } catch {}
+  if (modalWelcomeNotice) {
+    modalWelcomeNotice.classList.add('hidden');
+  }
+  saveDriveSettingsSafe({ welcomeNoticeSeen: true }).catch(() => {});
+  if (andOpenDrive) {
+    openDriveSettingsModal(true);
+  }
+}
+
+btnWelcomeDismiss?.addEventListener('click', () => dismissWelcomeNotice(false));
+btnWelcomeConfigDrive?.addEventListener('click', () => dismissWelcomeNotice(true));
+
 // Inicializar tema, biblioteca y buscador de actualizaciones al arrancar
 (async function init() {
   initSavedTheme();
   library = await window.soundVault.getLibrary();
   renderAll();
   loadUpdaterMetadata(true);
+  checkAndShowWelcomeNotice();
 })();

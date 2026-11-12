@@ -2820,3 +2820,168 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   border-color: #ef4444;
   transform: scale(1.08);
 }
+
+/* ==================== MODAL DE BIENVENIDA Y AVISO DE ALMACENAMIENTO ==================== */
+.modal-welcome-card {
+  width: 580px;
+  max-width: 95vw;
+  background: #181818;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  animation: modalScaleIn 0.22s ease-out;
+}
+
+@keyframes modalScaleIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.welcome-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.welcome-icon-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #1db954 0%, #15883e 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  box-shadow: 0 8px 20px rgba(29, 185, 84, 0.3);
+  flex-shrink: 0;
+}
+
+.welcome-header h3 {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--sp-white);
+  margin-bottom: 4px;
+}
+
+.welcome-subtitle {
+  font-size: 13px;
+  color: var(--sp-subdued);
+  margin: 0;
+}
+
+.welcome-storage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.welcome-storage-item {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.welcome-storage-item.cloud-item {
+  background: rgba(56, 189, 248, 0.06);
+  border-color: rgba(56, 189, 248, 0.25);
+}
+
+.welcome-item-icon {
+  font-size: 24px;
+  margin-bottom: 2px;
+}
+
+.welcome-item-body h4 {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sp-white);
+  margin-bottom: 6px;
+}
+
+.welcome-item-body p {
+  font-size: 12px;
+  color: #b3b3b3;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.welcome-drive-recommendation {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  border-radius: 12px;
+  padding: 14px 16px;
+  color: #fef3c7;
+}
+
+.welcome-rec-icon {
+  font-size: 20px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.welcome-rec-text strong {
+  display: block;
+  font-size: 13px;
+  color: #fbbf24;
+  margin-bottom: 4px;
+}
+
+.welcome-rec-text p {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #fde68a;
+  margin: 0;
+}
+
+.welcome-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+/* ==================== AVISO DENTRO DEL MODAL DE GOOGLE DRIVE ==================== */
+.drive-account-recommendation-box {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-top: 12px;
+  color: #fef3c7;
+}
+
+.drive-rec-icon {
+  font-size: 18px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.drive-rec-content strong {
+  display: block;
+  font-size: 12.5px;
+  color: #fbbf24;
+  margin-bottom: 3px;
+}
+
+.drive-rec-content p {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #fde68a;
+  margin: 0;
+}

@@ -473,6 +473,37 @@
       font-size: 14px;
       line-height: 1.5;
     }
+    .mobile-storage-notice {
+      margin: 12px 16px 4px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: #fef3c7;
+      font-size: 12px;
+      line-height: 1.45;
+      animation: fadeIn 0.3s ease;
+    }
+    .msn-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+      font-size: 13px;
+      color: #fbbf24;
+    }
+    .msn-close {
+      background: transparent;
+      border: none;
+      color: #fbbf24;
+      font-size: 15px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
   </style>
 </head>
 <body>
@@ -484,6 +515,15 @@
     </div>
     <div class="header-badge" id="storageBadge">💾 Guardadas en cel</div>
   </header>
+
+  <!-- AVISO DE PRIMERA VEZ (MÓVIL) -->
+  <div id="mobileStorageNotice" class="mobile-storage-notice" style="display:none;">
+    <div class="msn-top">
+      <span>💡 <strong>Aviso de Almacenamiento</strong></span>
+      <button id="btnDismissMobileNotice" class="msn-close" title="Cerrar aviso">✕</button>
+    </div>
+    <p>La música descargada se guarda en la memoria interna de tu celular para escuchar sin internet. En la versión de PC también dispones de Google Drive (te sugerimos usar una cuenta nueva para aprovechar sus 15 GB gratuitos).</p>
+  </div>
 
   <!-- TAB 1: INICIO / EXPLORAR -->
   <main id="tabHome" class="nav-tabs-content active">
@@ -1074,6 +1114,18 @@
       await initDb();
       await renderLibraryView();
       loadFeaturedHome();
+
+      try {
+        if (!localStorage.getItem('sspotify_mobile_notice_seen')) {
+          const banner = document.getElementById('mobileStorageNotice');
+          if (banner) banner.style.display = 'block';
+        }
+        document.getElementById('btnDismissMobileNotice')?.addEventListener('click', () => {
+          localStorage.setItem('sspotify_mobile_notice_seen', 'true');
+          const banner = document.getElementById('mobileStorageNotice');
+          if (banner) banner.style.display = 'none';
+        });
+      } catch {}
     })();
   </script>
 </body>
