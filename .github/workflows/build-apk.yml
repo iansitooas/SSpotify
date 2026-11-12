@@ -23,13 +23,13 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Instalar Android SDK Platform y Licencias
+      - name: Instalar Android SDK Platform 34 y Licencias
         run: |
           mkdir -p $ANDROID_HOME/licenses || true
           printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n84831b9409646a918e30573bab4c9c91346d8abd" > $ANDROID_HOME/licenses/android-sdk-license || true
           if [ -f "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-33" "build-tools;33.0.2" || true
+            $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
           fi
 
       - name: Configurar Gradle
@@ -42,33 +42,41 @@ jobs:
           mkdir -p mobile/android/app/src/main/assets/www
           cp -r mobile/www/* mobile/android/app/src/main/assets/www/
 
-      - name: Compilar y Diagnosticar Gradle
+      - name: Compilar APK con Gradle (assembleDebug)
         run: |
           cd mobile/android
-          gradle assembleDebug --no-daemon --stacktrace > build_output.log 2>&1 || true
-          cat build_output.log | tail -n 80 > ../../gradle_error.txt
-          cd ../..
-          echo "=== ARCHIVOS .APK ENCONTRADOS ===" >> gradle_error.txt
-          find . -name "*.apk" >> gradle_error.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add gradle_error.txt
-          git commit -m "diagnostico: log de gradle_error" || true
-          git push origin main || true
-          APK_FILE=$(find . -name "*.apk" | head -n 1)
-          if [ -n "$APK_FILE" ]; then
-            mkdir -p dist-apk
-            cp "$APK_FILE" dist-apk/SSpotify.apk
-          fi
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Preparar Archivo APK Final
+        run: |
+          mkdir -p dist-apk
+          cp mobile/android/app/build/outputs/apk/debug/*.apk dist-apk/SSpotify.apk
+          ls -lh dist-apk/SSpotify.apk
 
       - name: Publicar Release con Descarga Directa del APK
         uses: softprops/action-gh-release@v2
-        if: always()
+        if: startsWith(github.ref, 'refs/heads/main')
         with:
           tag_name: v1.5.5
           name: "SSpotify Mobile v1.5.5 (Android APK Oficial)"
           draft: false
           prerelease: false
+          body: |
+            ## 📱 SSpotify para Celulares Android (Port 100% Autónomo con Actualizaciones OTA)
+
+            ¡Ya no necesitas reinstalar el APK cada vez que salga una actualización!
+            Esta versión incluye **Actualizador Automático en Vivo (Over-The-Air)**: instalas este APK **una sola vez**, y cada vez que subamos mejoras a GitHub, la app del celular las descargará y aplicará automáticamente en segundo plano.
+
+            ### 🚀 ¿Cómo instalarlo por primera vez?
+            1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
+            2. Cuando termine la descarga, abre el archivo en tu celular y dale a **Instalar**.
+            3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas.
+
+            ### ✨ Novedades v1.5.5:
+            - **Descarga directa de SSpotify.apk:** Archivo listo para instalar en cualquier Android.
+            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones se sincronizan automáticamente sin volver a instalar el APK.
+            - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
+            - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
           files: dist-apk/SSpotify.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

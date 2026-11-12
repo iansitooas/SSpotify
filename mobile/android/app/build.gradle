@@ -4,12 +4,12 @@ plugins {
 
 android {
     namespace 'com.sspotify.app'
-    compileSdk 33
+    compileSdk 34
 
     defaultConfig {
         applicationId "com.sspotify.app"
         minSdk 24
-        targetSdk 33
+        targetSdk 34
         versionCode 4
         versionName "1.5.5"
 
