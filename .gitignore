@@ -10,3 +10,6 @@ log.txt
 .env
 .env*
 *supabase*
+
+*.apk
+dist-apk/
