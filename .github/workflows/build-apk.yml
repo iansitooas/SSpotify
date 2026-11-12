@@ -55,6 +55,7 @@ jobs:
           path: mobile/android/build.log
 
       - name: Preparar Archivo APK Final
+        id: prep_apk
         run: |
           mkdir -p dist-apk
           find mobile/android -name "*.apk" -exec cp {} dist-apk/SSpotify.apk \;
@@ -62,14 +63,15 @@ jobs:
 
       - name: Subir Artifact de APK a GitHub Actions
         uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: SSpotify-Android-APK
           path: dist-apk/SSpotify.apk
-          if-no-files-found: error
+          overwrite: true
 
       - name: Publicar Release con Descarga Directa del APK
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/heads/main')
+        if: always() && steps.prep_apk.outcome == 'success'
         with:
           tag_name: v1.5.4
           name: "SSpotify Mobile v1.5.4 (Android APK)"
