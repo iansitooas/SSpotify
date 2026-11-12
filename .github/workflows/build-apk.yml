@@ -58,9 +58,18 @@ jobs:
         id: prep_apk
         run: |
           mkdir -p dist-apk
-          find mobile/android/app/build/outputs/apk -name "*.apk" -exec cp {} dist-apk/SSpotify.apk \;
-          ls -lh dist-apk/
-          test -f dist-apk/SSpotify.apk
+          echo "=== Buscando todos los APKs generados ==="
+          find . -type f -name "*.apk"
+          APK_FILE=$(find . -type f -name "*.apk" | head -n 1)
+          if [ -n "$APK_FILE" ]; then
+            echo "Encontrado APK en: $APK_FILE"
+            cp "$APK_FILE" dist-apk/SSpotify.apk
+            ls -lh dist-apk/SSpotify.apk
+          else
+            echo "ALERTA: No se encontro ningun .apk. Listando build outputs:"
+            find mobile/android -path "*/build/*" | head -n 100
+            exit 1
+          fi
 
       - name: Subir Artifact de APK a GitHub Actions
         uses: actions/upload-artifact@v4
