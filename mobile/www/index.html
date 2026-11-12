@@ -504,6 +504,86 @@
       from { opacity: 0; transform: translateY(-4px); }
       to { opacity: 1; transform: translateY(0); }
     }
+  
+    /* BANNER DE ACTUALIZACIÓN AUTOMÁTICA OTA */
+    .ota-update-banner {
+      margin: 10px 16px 4px;
+      background: linear-gradient(135deg, rgba(29, 185, 84, 0.22) 0%, rgba(21, 136, 62, 0.28) 100%);
+      border: 1px solid rgba(29, 185, 84, 0.5);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      color: #e5e5e5;
+      animation: slideDownOta 0.3s ease-out;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+    }
+    @keyframes slideDownOta {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .oub-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--sp-accent);
+      letter-spacing: 0.5px;
+      margin-bottom: 2px;
+    }
+    .oub-content p {
+      font-size: 12px;
+      line-height: 1.4;
+      color: #ffffff;
+      margin: 0;
+    }
+    .oub-action-btn {
+      align-self: flex-end;
+      background: var(--sp-accent);
+      color: #000;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px 14px;
+      border: none;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    .oub-action-btn:active {
+      transform: scale(0.96);
+    }
+    .header-right-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .header-ota-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--sp-border);
+      color: var(--sp-subdued);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .header-ota-btn:active {
+      background: rgba(255, 255, 255, 0.15);
+      color: var(--sp-white);
+    }
+    .header-ota-btn.has-update {
+      border-color: var(--sp-accent);
+      color: var(--sp-accent);
+      animation: pulseUpdate 1.8s infinite;
+    }
+    @keyframes pulseUpdate {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.4); }
+      50% { box-shadow: 0 0 0 4px rgba(29, 185, 84, 0); }
+    }
+
   </style>
 </head>
 <body>
@@ -513,8 +593,25 @@
     <div class="header-logo">
       <span>SSpotify</span>
     </div>
-    <div class="header-badge" id="storageBadge">💾 Guardadas en cel</div>
+    <div class="header-right-wrap">
+      <button class="header-ota-btn" id="btnCheckMobileUpdates" title="Comprobar actualizaciones">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+        </svg>
+        <span id="otaHeaderVersion">v1.5.4</span>
+      </button>
+      <div class="header-badge" id="storageBadge">💾 En celular</div>
+    </div>
   </header>
+
+  <!-- BANNER FLOTANTE DE ACTUALIZACIÓN AUTOMÁTICA OTA -->
+  <div id="otaUpdateBanner" class="ota-update-banner" style="display:none;">
+    <div class="oub-content">
+      <span class="oub-badge">✨ ACTUALIZACIÓN v<span id="otaVersionNum">1.5.4</span> DISPONIBLE</span>
+      <p>Se descargó una nueva versión automáticamente. Toca para reiniciar la app al instante sin reinstalar el APK.</p>
+    </div>
+    <button id="btnReloadOtaApp" class="oub-action-btn">Reiniciar y aplicar</button>
+  </div>
 
   <!-- AVISO DE PRIMERA VEZ (MÓVIL) -->
   <div id="mobileStorageNotice" class="mobile-storage-notice" style="display:none;">
@@ -1110,10 +1207,74 @@
     };
 
     // Inicializar
+    
+    // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
+    const CURRENT_CLIENT_VERSION = '1.5.4';
+
+    function initOtaEngine() {
+      const headerVersion = document.getElementById('otaHeaderVersion');
+      if (window.SSpotifyNative && window.SSpotifyNative.getAppVersion) {
+        try {
+          const v = window.SSpotifyNative.getAppVersion();
+          if (headerVersion && v) headerVersion.textContent = 'v' + v;
+        } catch {}
+      }
+
+      // Notificación enviada desde Android cuando se descarga una actualización OTA
+      window.onOtaUpdateReady = function(newVersion) {
+        const banner = document.getElementById('otaUpdateBanner');
+        const num = document.getElementById('otaVersionNum');
+        const btn = document.getElementById('btnCheckMobileUpdates');
+        if (num) num.textContent = newVersion;
+        if (banner) banner.style.display = 'flex';
+        if (btn) btn.classList.add('has-update');
+        showToast('✨ Nueva versión v' + newVersion + ' descargada');
+      };
+
+      document.getElementById('btnReloadOtaApp')?.addEventListener('click', () => {
+        if (window.SSpotifyNative && window.SSpotifyNative.reloadApp) {
+          window.SSpotifyNative.reloadApp();
+        } else {
+          window.location.reload();
+        }
+      });
+
+      document.getElementById('btnCheckMobileUpdates')?.addEventListener('click', () => {
+        showToast('Buscando actualizaciones...');
+        if (window.SSpotifyNative && window.SSpotifyNative.checkForUpdates) {
+          window.SSpotifyNative.checkForUpdates();
+        } else {
+          checkWebOtaUpdate(true);
+        }
+      });
+
+      // Si corre en web/PWA sin el bridge nativo de Android
+      if (!window.SSpotifyNative) {
+        setTimeout(() => checkWebOtaUpdate(false), 3000);
+      }
+    }
+
+    async function checkWebOtaUpdate(manual) {
+      try {
+        const res = await fetch('https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json?t=' + Date.now());
+        if (!res.ok) throw new Error();
+        const pkg = await res.json();
+        const remoteVersion = pkg.version || CURRENT_CLIENT_VERSION;
+        if (remoteVersion !== CURRENT_CLIENT_VERSION) {
+          window.onOtaUpdateReady(remoteVersion);
+        } else if (manual) {
+          showToast('✓ SSpotify ya está al día (v' + CURRENT_CLIENT_VERSION + ')');
+        }
+      } catch {
+        if (manual) showToast('No se pudo comprobar actualizaciones');
+      }
+    }
+
     (async function init() {
       await initDb();
       await renderLibraryView();
       loadFeaturedHome();
+      initOtaEngine();
 
       try {
         if (!localStorage.getItem('sspotify_mobile_notice_seen')) {

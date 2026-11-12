@@ -62,17 +62,26 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main')
         with:
-          tag_name: v1.5.3
-          name: "SSpotify Mobile v1.5.3 (Android APK Oficial)"
+          tag_name: v1.5.4
+          name: "SSpotify Mobile v1.5.4 (Android APK con Actualizaciones Automáticas OTA)"
           draft: false
           prerelease: false
           body: |
-            ## 📱 SSpotify para Celulares Android (Port Nativo 100% Autónomo)
+            ## 📱 SSpotify para Celulares Android (Port 100% Autónomo con Actualizaciones OTA)
 
-            ¡Ya no necesitas tener la PC encendida ni conectarte por red local!
-            Esta versión corre **100% en tu celular Android** de forma autónoma.
+            ¡Ya no necesitas reinstalar el APK cada vez que salga una actualización!
+            Esta versión incluye **Actualizador Automático en Vivo (Over-The-Air)**: instalas este APK **una sola vez**, y cada vez que subamos mejoras a GitHub, la app del celular las descargará y aplicará automáticamente en segundo plano tal como en la versión de PC.
 
-            ### 🚀 ¿Cómo instalarlo en tu celular?
+            ### 🚀 ¿Cómo instalarlo por primera vez?
+            1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
+            2. Cuando termine la descarga, abre el archivo en tu celular y dale a **Instalar**.
+            3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas.
+
+            ### ✨ Novedades v1.5.4:
+            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones de código, mejoras y funciones se sincronizan automáticamente sin volver a instalar el APK.
+            - **Botón de Comprobación Rápida:** Puedes tocar la versión en la cabecera del celular para comprobar actualizaciones al instante.
+            - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
+            - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
             1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
             2. Cuando termine la descarga, abre el archivo en tu celular y selecciona **Instalar**.
             *(Si tu celular te pide confirmación, habilita "Permitir instalar aplicaciones de orígenes desconocidos" en tu navegador o explorador de archivos).*
