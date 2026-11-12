@@ -23,12 +23,15 @@ jobs:
           distribution: 'zulu'
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Aceptar Licencias de Android SDK
         run: |
-          yes | sdkmanager --licenses || true
+          mkdir -p $ANDROID_HOME/licenses || true
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > $ANDROID_HOME/licenses/android-sdk-license || true
+          if command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses || true
+          elif [ -f "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          fi
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v3
@@ -49,7 +52,7 @@ jobs:
         run: |
           mkdir -p dist-apk
           cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist-apk/SSpotify.apk
-          ls -la dist-apk/
+          ls -lh dist-apk/
 
       - name: Subir Artifact de APK a GitHub Actions
         uses: actions/upload-artifact@v4
@@ -63,14 +66,14 @@ jobs:
         if: startsWith(github.ref, 'refs/heads/main')
         with:
           tag_name: v1.5.4
-          name: "SSpotify Mobile v1.5.4 (Android APK con Actualizaciones Automáticas OTA)"
+          name: "SSpotify Mobile v1.5.4 (Android APK)"
           draft: false
           prerelease: false
           body: |
             ## 📱 SSpotify para Celulares Android (Port 100% Autónomo con Actualizaciones OTA)
 
             ¡Ya no necesitas reinstalar el APK cada vez que salga una actualización!
-            Esta versión incluye **Actualizador Automático en Vivo (Over-The-Air)**: instalas este APK **una sola vez**, y cada vez que subamos mejoras a GitHub, la app del celular las descargará y aplicará automáticamente en segundo plano tal como en la versión de PC.
+            Esta versión incluye **Actualizador Automático en Vivo (Over-The-Air)**: instalas este APK **una sola vez**, y cada vez que subamos mejoras a GitHub, la app del celular las descargará y aplicará automáticamente en segundo plano.
 
             ### 🚀 ¿Cómo instalarlo por primera vez?
             1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
@@ -78,20 +81,9 @@ jobs:
             3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas.
 
             ### ✨ Novedades v1.5.4:
-            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones de código, mejoras y funciones se sincronizan automáticamente sin volver a instalar el APK.
-            - **Botón de Comprobación Rápida:** Puedes tocar la versión en la cabecera del celular para comprobar actualizaciones al instante.
+            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones se sincronizan automáticamente sin volver a instalar el APK.
             - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
             - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
-            1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
-            2. Cuando termine la descarga, abre el archivo en tu celular y selecciona **Instalar**.
-            *(Si tu celular te pide confirmación, habilita "Permitir instalar aplicaciones de orígenes desconocidos" en tu navegador o explorador de archivos).*
-            3. ¡Listo! Abre **SSpotify** desde la pantalla de inicio de tu celular.
-
-            ### ✨ Características incluidas en el APK de celular:
-            - **Descargas Offline:** Guarda canciones directamente en la memoria interna del celular (IndexedDB) para escuchar en la calle o sin internet.
-            - **Buscador Integrado:** Busca canciones y artistas desde el celular sin depender de la PC.
-            - **Controles de Pantalla de Bloqueo y Notificaciones:** Maneja play/pausa, canción siguiente y anterior directamente desde la barra de notificaciones y la pantalla de bloqueo de Android (`MediaSession API`).
-            - **Gestión de espacio:** Borra canciones descargadas con un toque para liberar memoria cuando quieras.
           files: dist-apk/SSpotify.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
