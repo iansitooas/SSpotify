@@ -2321,8 +2321,9 @@
         let blob = null;
         let usedSourceUrl = '';
         let downloadedFull = false;
+        let lastErr = '';
 
-        // 1. Descargar canción completa vía proxy nativo Android (YouTube VISIONOS + chunked Range + JioSaavn fallback)
+        // 1. Descargar canción completa vía proxy nativo Android v1.5.14+ (YouTube VISIONOS + caché verificada a disco)
         const fullUrl = buildFullAudioProxyUrl(track);
         if (fullUrl) {
           try {
@@ -2333,20 +2334,54 @@
                 blob = candidate;
                 usedSourceUrl = fullUrl;
                 downloadedFull = true;
+              } else {
+                lastErr = `Audio incompleto (${candidate ? candidate.size : 0} bytes)`;
+              }
+            } else {
+              lastErr = fullRes.headers.get('X-SSpotify-Error')
+                || (window.SSpotifyNative?.getLastFullAudioError ? window.SSpotifyNative.getLastFullAudioError() : '')
+                || `HTTP ${fullRes.status}`;
+            }
+          } catch (e) {
+            lastErr = e?.message || 'Error leyendo proxy nativo';
+          }
+        } else if (window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrl === 'function') {
+          // 1b. Respaldo OTA para APKs previos (v1.5.10-v1.5.13) vía JioSaavn (CORS *)
+          try {
+            const artistRaw = String(track?.artist || '').trim();
+            const cleanArtist = /^(?:artista|spotify|youtube)$/i.test(artistRaw) ? '' : artistRaw;
+            const q = `${cleanArtist} ${track?.title || ''}`.trim();
+            if (q) {
+              const sRaw = window.SSpotifyNative.fetchUrl(`https://www.jiosaavn.com/api.php?__call=search.getResults&p=1&q=${encodeURIComponent(q)}&_format=json&_marker=0&api_version=4&ctx=web6dot0`);
+              const sJson = sRaw ? JSON.parse(sRaw) : null;
+              const enc = sJson?.results?.[0]?.more_info?.encrypted_media_url || '';
+              if (enc) {
+                const aRaw = window.SSpotifyNative.fetchUrl(`https://www.jiosaavn.com/api.php?__call=song.generateAuthToken&url=${encodeURIComponent(enc)}&bitrate=128&api_version=4&_format=json&ctx=web6dot0&_marker=0`);
+                const aJson = aRaw ? JSON.parse(aRaw) : null;
+                if (aJson?.auth_url) {
+                  const sRes = await fetch(aJson.auth_url);
+                  if (sRes.ok) {
+                    const candidate = await sRes.blob();
+                    if (candidate && candidate.size > 200000) {
+                      blob = candidate;
+                      usedSourceUrl = aJson.auth_url;
+                      downloadedFull = true;
+                    }
+                  }
+                }
               }
             }
           } catch {}
         }
 
-        // 2. Fallback a previewUrl solo si no está disponible el proxy completo o falló
+        // 2. Nunca guardar en silencio un preview de 30s sin avisar por qué falló el audio completo
         if (!blob) {
-          let streamUrl = (track.streamUrl && !/mzstatic\.com/i.test(track.streamUrl)) ? track.streamUrl : '';
-          if (!streamUrl) streamUrl = await fetchPreviewFallbackUrl(track);
-          if (!streamUrl) throw new Error('No se pudo obtener el audio');
-          const audioRes = await fetch(streamUrl);
-          if (!audioRes.ok) throw new Error('Error descargando audio');
-          blob = await audioRes.blob();
-          usedSourceUrl = streamUrl;
+          if (!fullUrl) {
+            showToast('⚠️ Instala el nuevo SSpotify.apk (v1.5.15) para descargar canciones completas (no solo 30s)');
+            if (btnEl) btnEl.textContent = '↓ Guardar';
+            return;
+          }
+          throw new Error(lastErr || 'No se pudo descargar la canción completa');
         }
 
         let driveFileId = existingSaved?.driveFileId || '';
@@ -2381,7 +2416,7 @@
         }
         renderAllViews();
       } catch (err) {
-        if (!forcedMode) showToast('⚠️ No se pudo descargar en este momento');
+        if (!forcedMode) showToast(`⚠️ ${err?.message || 'No se pudo descargar en este momento'}`);
         if (btnEl) btnEl.textContent = '↓ Guardar';
       }
     }
@@ -3507,7 +3542,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.14';
+    const CURRENT_CLIENT_VERSION = '1.5.15';
 
     function initPlaylistsUI() {
       loadPlaylists();

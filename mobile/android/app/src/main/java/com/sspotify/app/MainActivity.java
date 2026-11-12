@@ -24,6 +24,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,7 +33,9 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -42,7 +45,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.14";
+    private static final String DEFAULT_VERSION = "1.5.15";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -217,6 +220,11 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public boolean hasFullAudioProxy() {
             return true;
+        }
+
+        @JavascriptInterface
+        public String getLastFullAudioError() {
+            return lastFullAudioError;
         }
 
         @JavascriptInterface
@@ -643,6 +651,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private final ConcurrentHashMap<String, ResolvedAudio> fullAudioCache = new ConcurrentHashMap<>();
+    private volatile String lastFullAudioError = "";
+    private volatile String cachedVisitorData = "";
 
     private String httpGetRaw(String urlStr, String ua) {
         try {
@@ -650,6 +660,9 @@ public class MainActivity extends AppCompatActivity {
             conn.setInstanceFollowRedirects(true);
             conn.setRequestProperty("User-Agent", ua);
             conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
+            if (urlStr.contains("youtube.com")) {
+                conn.setRequestProperty("Cookie", "PREF=hl=en&tz=UTC; SOCS=CAI");
+            }
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             if (conn.getResponseCode() >= 400) return "";
@@ -664,24 +677,84 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private String searchYoutubeVideoIdNative(String query) {
-        if (query == null || query.trim().isEmpty()) return "";
-        String searchUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(query.trim() + " audio");
-        String html = httpGetRaw(searchUrl, CHROME_UA);
-        if (html.isEmpty()) return "";
-        Matcher m = Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
-        if (m.find()) return m.group(1);
-        Matcher fallback = Pattern.compile("\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
-        return fallback.find() ? fallback.group(1) : "";
+    private List<String> searchYoutubeVideoIdsNative(String query) {
+        List<String> ids = new ArrayList<>();
+        if (query == null || query.trim().isEmpty()) return ids;
+
+        // 1. Vía rápida y sin consent wall: YouTube InnerTube /youtubei/v1/search JSON
+        try {
+            JSONObject client = new JSONObject();
+            client.put("clientName", "WEB");
+            client.put("clientVersion", "2.20241111.01.00");
+            client.put("hl", "es");
+            client.put("gl", "AR");
+            JSONObject ctx = new JSONObject();
+            ctx.put("client", client);
+            JSONObject body = new JSONObject();
+            body.put("context", ctx);
+            body.put("query", query.trim() + " audio");
+
+            HttpURLConnection conn = (HttpURLConnection) new URL("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", CHROME_UA);
+            conn.setRequestProperty("Cookie", "PREF=hl=en&tz=UTC; SOCS=CAI");
+
+            OutputStream os = conn.getOutputStream();
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.close();
+
+            if (conn.getResponseCode() == 200) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                String jsonStr = sb.toString();
+
+                Matcher vm = Pattern.compile("\"visitorData\":\"([^\"]+)\"").matcher(jsonStr);
+                if (vm.find()) cachedVisitorData = vm.group(1);
+
+                Matcher m = Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(jsonStr);
+                while (m.find() && ids.size() < 3) {
+                    String vid = m.group(1);
+                    if (!ids.contains(vid)) ids.add(vid);
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 2. Respaldo HTML si InnerTube search no devolvió IDs
+        if (ids.isEmpty()) {
+            String searchUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(query.trim() + " audio");
+            String html = httpGetRaw(searchUrl, CHROME_UA);
+            Matcher m = Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
+            while (m.find() && ids.size() < 3) {
+                String vid = m.group(1);
+                if (!ids.contains(vid)) ids.add(vid);
+            }
+            if (ids.isEmpty()) {
+                Matcher fallback = Pattern.compile("\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
+                while (fallback.find() && ids.size() < 3) {
+                    String vid = fallback.group(1);
+                    if (!ids.contains(vid)) ids.add(vid);
+                }
+            }
+        }
+        return ids;
     }
 
     private ResolvedAudio resolveYoutubeVisionOsAudio(String videoId) {
         if (videoId == null || videoId.length() != 11) return null;
         try {
-            String embedHtml = httpGetRaw("https://www.youtube.com/embed/" + videoId, CHROME_UA);
             String visitorData = "";
+            String embedHtml = httpGetRaw("https://www.youtube.com/embed/" + videoId, CHROME_UA);
             Matcher vm = Pattern.compile("\"visitorData\":\"([^\"]+)\"").matcher(embedHtml);
             if (vm.find()) visitorData = vm.group(1);
+            if (visitorData.isEmpty()) visitorData = cachedVisitorData;
 
             JSONObject client = new JSONObject();
             client.put("clientName", "VISIONOS");
@@ -720,6 +793,7 @@ public class MainActivity extends AppCompatActivity {
             conn.setRequestProperty("X-Youtube-Client-Name", "101");
             conn.setRequestProperty("X-Youtube-Client-Version", "1.02");
             conn.setRequestProperty("Origin", "https://www.youtube.com");
+            conn.setRequestProperty("Cookie", "PREF=hl=en&tz=UTC; SOCS=CAI");
             if (!visitorData.isEmpty()) conn.setRequestProperty("X-Goog-Visitor-Id", visitorData);
 
             OutputStream os = conn.getOutputStream();
@@ -727,7 +801,11 @@ public class MainActivity extends AppCompatActivity {
             os.flush();
             os.close();
 
-            if (conn.getResponseCode() != 200) return null;
+            int status = conn.getResponseCode();
+            if (status != 200) {
+                lastFullAudioError = "YT player HTTP " + status;
+                return null;
+            }
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             String line;
@@ -735,10 +813,18 @@ public class MainActivity extends AppCompatActivity {
             br.close();
 
             JSONObject root = new JSONObject(sb.toString());
+            JSONObject playability = root.optJSONObject("playabilityStatus");
+            String playStatus = playability != null ? playability.optString("status", "") : "";
             JSONObject streaming = root.optJSONObject("streamingData");
-            if (streaming == null) return null;
+            if (streaming == null) {
+                lastFullAudioError = "YT playability=" + playStatus;
+                return null;
+            }
             JSONArray formats = streaming.optJSONArray("adaptiveFormats");
-            if (formats == null) return null;
+            if (formats == null) {
+                lastFullAudioError = "YT sin adaptiveFormats";
+                return null;
+            }
 
             JSONObject chosen = null;
             for (int i = 0; i < formats.length(); i++) {
@@ -754,7 +840,10 @@ public class MainActivity extends AppCompatActivity {
                     chosen = f;
                 }
             }
-            if (chosen == null) return null;
+            if (chosen == null) {
+                lastFullAudioError = "YT sin formato de audio directo";
+                return null;
+            }
 
             String streamUrl = chosen.optString("url", "");
             if (streamUrl.isEmpty()) return null;
@@ -762,6 +851,7 @@ public class MainActivity extends AppCompatActivity {
             long contentLen = chosen.optLong("contentLength", 0L);
             return new ResolvedAudio(streamUrl, mimeType, contentLen, VISIONOS_UA, "");
         } catch (Exception e) {
+            lastFullAudioError = "YT err: " + e.getMessage();
             return null;
         }
     }
@@ -797,97 +887,153 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private ResolvedAudio resolveOrGetCachedAudio(String videoId, String query) {
+        lastFullAudioError = "";
         String key = (videoId != null && !videoId.isEmpty()) ? ("v:" + videoId) : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
         ResolvedAudio cached = fullAudioCache.get(key);
         if (cached != null && System.currentTimeMillis() < cached.expiresAt) {
             return cached;
         }
 
-        String vid = (videoId != null && videoId.length() == 11) ? videoId : searchYoutubeVideoIdNative(query);
-        ResolvedAudio resolved = !vid.isEmpty() ? resolveYoutubeVisionOsAudio(vid) : null;
+        ResolvedAudio resolved = null;
+        if (videoId != null && videoId.length() == 11) {
+            resolved = resolveYoutubeVisionOsAudio(videoId);
+        }
+        if (resolved == null && query != null && !query.trim().isEmpty()) {
+            List<String> candidates = searchYoutubeVideoIdsNative(query);
+            for (String vid : candidates) {
+                resolved = resolveYoutubeVisionOsAudio(vid);
+                if (resolved != null) break;
+            }
+            if (candidates.isEmpty() && lastFullAudioError.isEmpty()) {
+                lastFullAudioError = "No se encontró video en YouTube";
+            }
+        }
         if (resolved == null && query != null && !query.trim().isEmpty()) {
             resolved = resolveJioSaavnAudio(query);
         }
         if (resolved != null) {
+            lastFullAudioError = "";
             fullAudioCache.put(key, resolved);
         }
         return resolved;
     }
 
-    private static class ChunkedHttpInputStream extends InputStream {
-        private static final long CHUNK_SIZE = 1048576L;
-        private final ResolvedAudio audio;
-        private long pos = 0L;
-        private long chunkRemaining = 0L;
-        private int zeroAdvanceRetries = 0;
-        private HttpURLConnection conn = null;
-        private InputStream stream = null;
+    private File downloadFullAudioToCacheFile(ResolvedAudio audio, String cacheKey) {
+        try {
+            File dir = new File(getCacheDir(), "fullaudio_cache");
+            if (!dir.exists()) dir.mkdirs();
 
-        ChunkedHttpInputStream(ResolvedAudio audio) {
-            this.audio = audio;
-        }
-
-        private boolean ensureChunkOpen() throws IOException {
-            if (stream != null && chunkRemaining > 0L) return true;
-            closeChunk();
-            if (pos >= audio.contentLength) return false;
-
-            long end = Math.min(audio.contentLength - 1L, pos + CHUNK_SIZE - 1L);
-            conn = (HttpURLConnection) new URL(audio.url).openConnection();
-            conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", audio.userAgent);
-            if (audio.referer != null && !audio.referer.isEmpty()) {
-                conn.setRequestProperty("Referer", audio.referer);
+            // Limpiar caché viejo (> 30 minutos)
+            File[] existing = dir.listFiles();
+            if (existing != null) {
+                long cutoff = System.currentTimeMillis() - 30 * 60 * 1000L;
+                for (File f : existing) {
+                    if (f.lastModified() < cutoff) f.delete();
+                }
             }
-            conn.setRequestProperty("Range", "bytes=" + pos + "-" + end);
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(12000);
-            int code = conn.getResponseCode();
-            if (code >= 400) return false;
-            stream = conn.getInputStream();
-            chunkRemaining = (end - pos) + 1L;
-            return true;
-        }
 
-        private void closeChunk() {
-            if (stream != null) {
-                try { stream.close(); } catch (Exception ignored) {}
-                stream = null;
+            String safeName = Integer.toHexString(cacheKey.hashCode()) + ".m4a";
+            File outFile = new File(dir, safeName);
+            if (outFile.exists() && outFile.length() > 50000L && (audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
+                return outFile;
             }
-            if (conn != null) {
-                try { conn.disconnect(); } catch (Exception ignored) {}
-                conn = null;
+
+            File tmpFile = new File(dir, safeName + ".tmp");
+            if (tmpFile.exists()) tmpFile.delete();
+
+            FileOutputStream fos = new FileOutputStream(tmpFile);
+            byte[] buf = new byte[32768];
+            long totalDownloaded = 0L;
+
+            if (audio.contentLength > 0L) {
+                final long CHUNK_SIZE = 1048576L;
+                long pos = 0L;
+                while (pos < audio.contentLength) {
+                    long end = Math.min(audio.contentLength - 1L, pos + CHUNK_SIZE - 1L);
+                    boolean chunkOk = false;
+                    for (int retry = 0; retry < 3 && !chunkOk; retry++) {
+                        HttpURLConnection conn = null;
+                        InputStream is = null;
+                        try {
+                            conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                            conn.setInstanceFollowRedirects(true);
+                            conn.setRequestProperty("User-Agent", audio.userAgent);
+                            if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                            conn.setRequestProperty("Range", "bytes=" + pos + "-" + end);
+                            conn.setConnectTimeout(12000);
+                            conn.setReadTimeout(12000);
+                            int code = conn.getResponseCode();
+                            if (code >= 400) {
+                                lastFullAudioError = "Chunk HTTP " + code + " at " + pos;
+                                continue;
+                            }
+                            is = conn.getInputStream();
+                            int n;
+                            long expectedChunk = (end - pos) + 1L;
+                            long gotChunk = 0L;
+                            while ((n = is.read(buf)) != -1) {
+                                fos.write(buf, 0, n);
+                                pos += n;
+                                gotChunk += n;
+                                totalDownloaded += n;
+                            }
+                            if (gotChunk > 0 && pos >= Math.min(audio.contentLength, pos)) {
+                                chunkOk = true;
+                            }
+                            if (gotChunk < expectedChunk && retry < 2 && pos < audio.contentLength) {
+                                // Continúa desde el nuevo pos actualizado
+                                chunkOk = true;
+                            }
+                        } catch (Exception ex) {
+                            lastFullAudioError = "Chunk err: " + ex.getMessage();
+                        } finally {
+                            if (is != null) try { is.close(); } catch (Exception ignored) {}
+                            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+                        }
+                    }
+                    if (!chunkOk) {
+                        fos.close();
+                        tmpFile.delete();
+                        return null;
+                    }
+                }
+            } else {
+                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", audio.userAgent);
+                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(15000);
+                int code = conn.getResponseCode();
+                if (code >= 400) {
+                    lastFullAudioError = "Direct HTTP " + code;
+                    fos.close();
+                    tmpFile.delete();
+                    return null;
+                }
+                InputStream is = conn.getInputStream();
+                int n;
+                while ((n = is.read(buf)) != -1) {
+                    fos.write(buf, 0, n);
+                    totalDownloaded += n;
+                }
+                is.close();
+                conn.disconnect();
             }
-            chunkRemaining = 0L;
-        }
 
-        @Override
-        public int read() throws IOException {
-            byte[] one = new byte[1];
-            int n = read(one, 0, 1);
-            return n == -1 ? -1 : (one[0] & 0xFF);
-        }
-
-        @Override
-        public int read(byte[] b, int off, int len) throws IOException {
-            if (len == 0) return 0;
-            if (!ensureChunkOpen()) return -1;
-            int toRead = (int) Math.min(len, chunkRemaining);
-            int n = stream.read(b, off, toRead);
-            if (n == -1) {
-                closeChunk();
-                if (++zeroAdvanceRetries > 2) return -1;
-                return read(b, off, len);
+            fos.flush();
+            fos.close();
+            if (totalDownloaded < 50000L) {
+                lastFullAudioError = "Archivo muy corto (" + totalDownloaded + " bytes)";
+                tmpFile.delete();
+                return null;
             }
-            zeroAdvanceRetries = 0;
-            pos += n;
-            chunkRemaining -= n;
-            return n;
-        }
-
-        @Override
-        public void close() throws IOException {
-            closeChunk();
+            if (outFile.exists()) outFile.delete();
+            if (tmpFile.renameTo(outFile)) return outFile;
+            return tmpFile;
+        } catch (Exception e) {
+            lastFullAudioError = "Cache err: " + e.getMessage();
+            return null;
         }
     }
 
@@ -898,10 +1044,11 @@ public class MainActivity extends AppCompatActivity {
 
         Map<String, String> headers = new HashMap<>();
         headers.put("Access-Control-Allow-Origin", "*");
-        headers.put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+        headers.put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges, X-SSpotify-Error");
 
         if (audio == null) {
-            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", headers, new ByteArrayInputStream("Audio not found".getBytes(StandardCharsets.UTF_8)));
+            if (!lastFullAudioError.isEmpty()) headers.put("X-SSpotify-Error", lastFullAudioError);
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
         }
 
         String rangeHeader = null;
@@ -937,6 +1084,8 @@ public class MainActivity extends AppCompatActivity {
 
                 int code = conn.getResponseCode();
                 if (code >= 400) {
+                    lastFullAudioError = "Stream range HTTP " + code;
+                    headers.put("X-SSpotify-Error", lastFullAudioError);
                     return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream("Upstream failed".getBytes(StandardCharsets.UTF_8)));
                 }
                 String contentRange = conn.getHeaderField("Content-Range");
@@ -947,27 +1096,20 @@ public class MainActivity extends AppCompatActivity {
                 return new WebResourceResponse(audio.mimeType, null, code, code == 206 ? "Partial Content" : "OK", headers, conn.getInputStream());
             }
 
-            headers.put("Accept-Ranges", "bytes");
-            if (audio.contentLength > 0L) {
-                headers.put("Content-Length", String.valueOf(audio.contentLength));
-                return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, new ChunkedHttpInputStream(audio));
-            } else {
-                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", audio.userAgent);
-                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                conn.setConnectTimeout(12000);
-                conn.setReadTimeout(12000);
-                int code = conn.getResponseCode();
-                if (code >= 400) {
-                    return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream("Upstream failed".getBytes(StandardCharsets.UTF_8)));
-                }
-                String cl = conn.getHeaderField("Content-Length");
-                if (cl != null) headers.put("Content-Length", cl);
-                return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, conn.getInputStream());
+            // Descarga completa verificada a disco antes de entregar el stream a WebView fetch()
+            String cacheKey = (videoId != null && !videoId.isEmpty()) ? ("v:" + videoId) : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
+            File fullFile = downloadFullAudioToCacheFile(audio, cacheKey);
+            if (fullFile == null || !fullFile.exists()) {
+                if (!lastFullAudioError.isEmpty()) headers.put("X-SSpotify-Error", lastFullAudioError);
+                return new WebResourceResponse("text/plain", "UTF-8", 502, "Download Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
             }
+            headers.put("Accept-Ranges", "bytes");
+            headers.put("Content-Length", String.valueOf(fullFile.length()));
+            return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, new FileInputStream(fullFile));
         } catch (Exception e) {
-            return new WebResourceResponse("text/plain", "UTF-8", 502, "Error", headers, new ByteArrayInputStream("Stream error".getBytes(StandardCharsets.UTF_8)));
+            lastFullAudioError = "Exception: " + e.getMessage();
+            headers.put("X-SSpotify-Error", lastFullAudioError);
+            return new WebResourceResponse("text/plain", "UTF-8", 502, "Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
         }
     }
 
