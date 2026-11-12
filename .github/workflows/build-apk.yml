@@ -65,8 +65,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main')
         with:
-          tag_name: v1.5.10
-          name: "SSpotify Mobile v1.5.10 (Android APK Oficial)"
+          tag_name: v1.5.11
+          name: "SSpotify Mobile v1.5.11 (Android APK Oficial)"
           draft: false
           prerelease: false
           body: |

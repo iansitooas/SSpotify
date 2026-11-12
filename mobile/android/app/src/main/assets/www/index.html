@@ -1700,12 +1700,13 @@
   <!-- TAB 2: BUSCADOR -->
   <main id="tabSearch" class="nav-tabs-content">
     <div class="search-box">
-      <div class="search-input-wrap">
+      <div class="search-input-wrap" style="display:flex; align-items:center; gap:6px;">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <input type="text" id="searchInput" class="search-input" placeholder="Buscar canciones o pegar link de playlist de Spotify..." />
+        <input type="text" id="searchInput" class="search-input" placeholder="Buscar o pegar link de Spotify / YouTube..." style="flex:1;" />
+        <button type="button" id="btnMobileSearchGo" style="background:#1db954; color:#000; border:none; border-radius:16px; padding:6px 12px; font-size:12px; font-weight:800; cursor:pointer; flex-shrink:0;">Ir</button>
       </div>
     </div>
     <div id="searchPlaylistImportBanner" class="import-pl-banner" style="display:none;">
@@ -2666,17 +2667,106 @@
       if (homeTracksData.length) renderHomeView();
     }
 
-    // ==================== IMPORTACIÓN DE PLAYLISTS EN ORDEN ORIGINAL ====================
+    // ==================== IMPORTACIÓN DE PLAYLISTS EN ORDEN ORIGINAL (SPOTIFY & YOUTUBE) ====================
     let pendingImportedPlaylist = null;
 
-    function parseSpotifyUrlMobile(url) {
-      const m = String(url || '').match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|playlist|album)\/([A-Za-z0-9]+)/i);
-      return m ? { type: m[1].toLowerCase(), id: m[2] } : null;
+    function extractFirstUrlFromText(text) {
+      const m = String(text || '').match(/https?:\/\/[^\s"'<>]+/i);
+      return m ? m[0] : String(text || '').trim();
+    }
+
+    function parseSpotifyUrlMobile(rawText) {
+      const m = String(rawText || '').match(/open\.spotify\.com\/(?:intl-[a-z-]+\/)?(track|playlist|album)\/([A-Za-z0-9]+)/i);
+      if (m) return { type: m[1].toLowerCase(), id: m[2] };
+      const uriMatch = String(rawText || '').match(/spotify:(track|playlist|album):([A-Za-z0-9]+)/i);
+      if (uriMatch) return { type: uriMatch[1].toLowerCase(), id: uriMatch[2] };
+      return null;
+    }
+
+    function parseYoutubeUrlMobile(rawText) {
+      const url = extractFirstUrlFromText(rawText);
+      if (!/(?:youtube\.com|youtu\.be|music\.youtube\.com)/i.test(url)) return null;
+      const listMatch = url.match(/[?&]list=([A-Za-z0-9_-]+)/i);
+      const vidMatch = url.match(/(?:v=|youtu\.be\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/i);
+      if (listMatch) return { type: 'playlist', listId: listMatch[1], url };
+      if (vidMatch) return { type: 'video', videoId: vidMatch[1], url };
+      return null;
+    }
+
+    async function fetchTextMobileCrossOrigin(targetUrl) {
+      if (window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrl === 'function') {
+        try {
+          const nativeTxt = window.SSpotifyNative.fetchUrl(targetUrl);
+          if (nativeTxt && nativeTxt.length > 50) return nativeTxt;
+        } catch {}
+      }
+      try {
+        const jinaRes = await fetch(`https://r.jina.ai/${targetUrl}`);
+        if (jinaRes.ok) {
+          const txt = await jinaRes.text();
+          if (txt && txt.length > 50) return txt;
+        }
+      } catch {}
+      return '';
+    }
+
+    async function resolveSpotifyShortLinkMobile(shortUrl) {
+      if (window.SSpotifyNative && typeof window.SSpotifyNative.resolveRedirectUrl === 'function') {
+        try {
+          const resolved = window.SSpotifyNative.resolveRedirectUrl(shortUrl);
+          const parsed = parseSpotifyUrlMobile(resolved);
+          if (parsed) return { resolvedUrl: resolved, ...parsed };
+        } catch {}
+      }
+      const txt = await fetchTextMobileCrossOrigin(shortUrl);
+      const parsedFromTxt = parseSpotifyUrlMobile(txt);
+      if (parsedFromTxt) return parsedFromTxt;
+      return null;
+    }
+
+    function parseSpotifyTracksFromJinaMarkdown(mdText, idPrefix) {
+      const titleMatch = mdText.match(/^Title:\s*([^|\r\n]+)/m) || mdText.match(/^#\s+(?!Your Library)([^\r\n]+)/m);
+      const collectionTitle = titleMatch ? titleMatch[1].replace(/\|\s*Spotify.*$/i, '').trim() : 'Playlist de Spotify';
+
+      const items = [];
+      const seenTrackIds = new Set();
+      // Buscar cada canción en su orden exacto: [Titulo](https://open.spotify.com/track/ID) seguido de [Artista](https://open.spotify.com/artist/...)
+      const trackLinkRegex = /\[([^\]]+)\]\(https:\/\/open\.spotify\.com\/track\/([A-Za-z0-9]+)[^\)]*\)/g;
+      let match;
+      while ((match = trackLinkRegex.exec(mdText)) !== null) {
+        const trackTitle = match[1].trim();
+        const trackSpId = match[2];
+        if (!trackTitle || seenTrackIds.has(trackSpId)) continue;
+        seenTrackIds.add(trackSpId);
+
+        // Mirar un bloque corto antes (portada) y después (artistas) de este enlace
+        const beforeSlice = mdText.slice(Math.max(0, match.index - 220), match.index);
+        const afterSlice = mdText.slice(match.index + match[0].length, match.index + match[0].length + 450);
+
+        const imgMatches = [...beforeSlice.matchAll(/!\[[^\]]*\]\((https:\/\/i\.scdn\.co\/image\/[^\)]+)\)/g)];
+        const thumb = imgMatches.length ? imgMatches[imgMatches.length - 1][1] : '';
+
+        // Recoger artistas que aparecen antes del link del álbum o tiempo
+        const beforeAlbum = afterSlice.split(/https:\/\/open\.spotify\.com\/album\//i)[0];
+        const artistMatches = [...beforeAlbum.matchAll(/\[([^\]]+)\]\(https:\/\/open\.spotify\.com\/artist\/[^\)]+\)/g)];
+        const artistNames = artistMatches.map(a => a[1].trim()).filter(Boolean);
+        const artist = artistNames.length ? artistNames.join(', ') : 'Artista';
+
+        items.push({
+          id: 'sp_' + idPrefix + '_' + items.length + '_' + trackSpId,
+          title: trackTitle,
+          artist,
+          thumbnail: thumb,
+          duration: 0,
+          trackOrder: items.length + 1
+        });
+      }
+      return { collectionTitle, items };
     }
 
     async function importSpotifyLinkMobile(query) {
-      const info = parseSpotifyUrlMobile(query);
-      if (!info) return false;
+      const cleanUrl = extractFirstUrlFromText(query);
+      let info = parseSpotifyUrlMobile(query);
 
       const resHeader = document.getElementById('searchResultsHeader');
       const banner = document.getElementById('searchPlaylistImportBanner');
@@ -2686,59 +2776,104 @@
       resHeader.textContent = 'Analizando enlace de Spotify en orden original...';
 
       try {
-        let html = '';
-        const embedUrl = `https://open.spotify.com/embed/${info.type}/${info.id}`;
-        if (window.SSpotifyNative && window.SSpotifyNative.fetchUrl) {
-          html = window.SSpotifyNative.fetchUrl(embedUrl) || '';
-        } else {
-          try {
-            const r = await fetch(embedUrl);
-            if (r.ok) html = await r.text();
-          } catch {}
+        if (!info && /(?:spotify\.link|spoti\.fi)/i.test(cleanUrl)) {
+          info = await resolveSpotifyShortLinkMobile(cleanUrl);
+        }
+        if (!info) {
+          resHeader.textContent = 'No se pudo reconocer ese enlace de Spotify';
+          return true;
         }
 
         let collectionTitle = 'Playlist de Spotify';
         let rawItems = [];
 
-        const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-        if (nextDataMatch) {
-          const json = JSON.parse(nextDataMatch[1]);
-          const entity = json?.props?.pageProps?.state?.data?.entity;
-          if (entity) {
-            collectionTitle = entity.title || entity.name || collectionTitle;
-            const coverImages = entity.visualIdentity?.image || entity.coverArt?.sources || [];
-            const defaultCover = coverImages.length > 0 ? (coverImages[coverImages.length - 1].url || coverImages[0].url) : '';
-            if (info.type === 'track') {
-              const title = entity.title || entity.name || 'Canción';
-              const artist = entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : 'Spotify');
-              rawItems.push({
-                id: 'sp_' + info.id,
-                title,
-                artist,
-                thumbnail: defaultCover,
-                duration: entity.duration ? Math.round(entity.duration / 1000) : 0,
-                trackOrder: 1
-              });
-            } else {
-              const list = entity.trackList || [];
-              rawItems = list.map((t, idx) => ({
-                id: 'sp_' + info.id + '_' + idx + '_' + (t.uri ? t.uri.split(':').pop() : idx),
-                title: t.title || 'Canción',
-                artist: (t.subtitle || '').replace(/\u00a0/g, ' ').trim() || 'Artista',
-                thumbnail: defaultCover,
-                duration: t.duration ? Math.round(t.duration / 1000) : 0,
-                trackOrder: idx + 1
-              }));
+        // 1. Intentar vía puente nativo Android (embed HTML completo con __NEXT_DATA__)
+        const embedUrl = `https://open.spotify.com/embed/${info.type}/${info.id}`;
+        if (window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrl === 'function') {
+          try {
+            const html = window.SSpotifyNative.fetchUrl(embedUrl) || '';
+            const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+            if (nextDataMatch) {
+              const json = JSON.parse(nextDataMatch[1]);
+              const entity = json?.props?.pageProps?.state?.data?.entity;
+              if (entity) {
+                collectionTitle = entity.title || entity.name || collectionTitle;
+                const coverImages = entity.visualIdentity?.image || entity.coverArt?.sources || [];
+                const defaultCover = coverImages.length > 0 ? (coverImages[coverImages.length - 1].url || coverImages[0].url) : '';
+                if (info.type === 'track') {
+                  const title = entity.title || entity.name || 'Canción';
+                  const artist = entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : 'Spotify');
+                  rawItems.push({
+                    id: 'sp_' + info.id,
+                    title,
+                    artist,
+                    thumbnail: defaultCover,
+                    duration: entity.duration ? Math.round(entity.duration / 1000) : 0,
+                    trackOrder: 1
+                  });
+                } else {
+                  const list = entity.trackList || [];
+                  rawItems = list.map((t, idx) => ({
+                    id: 'sp_' + info.id + '_' + idx + '_' + (t.uri ? t.uri.split(':').pop() : idx),
+                    title: t.title || 'Canción',
+                    artist: (t.subtitle || '').replace(/\u00a0/g, ' ').trim() || 'Artista',
+                    thumbnail: defaultCover,
+                    duration: t.duration ? Math.round(t.duration / 1000) : 0,
+                    trackOrder: idx + 1
+                  }));
+                }
+              }
             }
-          }
+          } catch {}
+        }
+
+        // 2. Fallback compatible con OTA / CORS sin depender de puente nativo (r.jina.ai + oEmbed)
+        if (!rawItems.length) {
+          const spotifyPublicUrl = `https://open.spotify.com/${info.type}/${info.id}`;
+          try {
+            const jinaRes = await fetch(`https://r.jina.ai/${spotifyPublicUrl}`);
+            if (jinaRes.ok) {
+              const md = await jinaRes.text();
+              if (info.type === 'track') {
+                const parsedTrack = parseSpotifyTracksFromJinaMarkdown(md, info.id);
+                if (parsedTrack.items.length) {
+                  rawItems = [parsedTrack.items[0]];
+                  collectionTitle = parsedTrack.items[0].title;
+                }
+              } else {
+                const parsedPl = parseSpotifyTracksFromJinaMarkdown(md, info.id);
+                collectionTitle = parsedPl.collectionTitle;
+                rawItems = parsedPl.items;
+              }
+            }
+          } catch {}
+        }
+
+        // 3. Fallback oEmbed para canción suelta
+        if (!rawItems.length && info.type === 'track') {
+          try {
+            const oe = await fetch(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/track/${info.id}`)}`);
+            if (oe.ok) {
+              const oeJson = await oe.json();
+              collectionTitle = oeJson.title || 'Canción de Spotify';
+              rawItems = [{
+                id: 'sp_' + info.id,
+                title: collectionTitle,
+                artist: 'Spotify',
+                thumbnail: oeJson.thumbnail_url || '',
+                duration: 0,
+                trackOrder: 1
+              }];
+            }
+          } catch {}
         }
 
         if (!rawItems.length) {
-          resHeader.textContent = 'No se pudieron leer canciones del enlace';
+          resHeader.textContent = 'No se pudieron leer canciones del enlace de Spotify';
+          document.getElementById('searchResultsList').innerHTML = `<div class="empty-state">Verifica que la playlist de Spotify sea pública e inténtalo de nuevo.</div>`;
           return true;
         }
 
-        // Resolver previews de audio manteniendo ESTRICTAMENTE el orden original 0..N-1
         searchResultsData = rawItems;
         pendingImportedPlaylist = {
           name: collectionTitle,
@@ -2759,6 +2894,91 @@
       return true;
     }
 
+    async function importYoutubeLinkMobile(query) {
+      const ytInfo = parseYoutubeUrlMobile(query);
+      if (!ytInfo) return false;
+
+      const resHeader = document.getElementById('searchResultsHeader');
+      const banner = document.getElementById('searchPlaylistImportBanner');
+      const bannerTitle = document.getElementById('ipbTitle');
+      const bannerSub = document.getElementById('ipbSubtitle');
+      if (banner) banner.style.display = 'none';
+      resHeader.textContent = 'Analizando enlace de YouTube en orden original...';
+
+      try {
+        let collectionTitle = 'Playlist de YouTube';
+        let rawItems = [];
+
+        if (ytInfo.type === 'playlist') {
+          const invidiousHosts = [
+            'https://inv.nadeko.net',
+            'https://invidious.nerdvpn.de',
+            'https://yewtu.be'
+          ];
+          for (const host of invidiousHosts) {
+            try {
+              const r = await fetch(`${host}/api/v1/playlists/${encodeURIComponent(ytInfo.listId)}`);
+              if (r.ok) {
+                const data = await r.json();
+                if (data && Array.isArray(data.videos) && data.videos.length) {
+                  collectionTitle = data.title || collectionTitle;
+                  rawItems = data.videos.map((v, idx) => ({
+                    id: 'yt_' + (v.videoId || idx),
+                    title: v.title || 'Canción',
+                    artist: v.author || 'YouTube',
+                    thumbnail: v.videoId ? `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg` : '',
+                    duration: v.lengthSeconds || 0,
+                    trackOrder: idx + 1
+                  }));
+                  break;
+                }
+              }
+            } catch {}
+          }
+        } else if (ytInfo.type === 'video') {
+          try {
+            const oe = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${ytInfo.videoId}`)}&format=json`);
+            if (oe.ok) {
+              const j = await oe.json();
+              collectionTitle = j.title || 'Video de YouTube';
+              rawItems = [{
+                id: 'yt_' + ytInfo.videoId,
+                title: j.title || 'Canción de YouTube',
+                artist: j.author_name || 'YouTube',
+                thumbnail: j.thumbnail_url || `https://i.ytimg.com/vi/${ytInfo.videoId}/hqdefault.jpg`,
+                duration: 0,
+                trackOrder: 1
+              }];
+            }
+          } catch {}
+        }
+
+        if (!rawItems.length) {
+          resHeader.textContent = 'No se pudo leer la playlist de YouTube';
+          document.getElementById('searchResultsList').innerHTML = `<div class="empty-state">Asegúrate de que el enlace de YouTube sea público e inténtalo nuevamente.</div>`;
+          return true;
+        }
+
+        searchResultsData = rawItems;
+        pendingImportedPlaylist = {
+          name: collectionTitle,
+          items: rawItems
+        };
+
+        if (banner && ytInfo.type === 'playlist') {
+          bannerTitle.textContent = collectionTitle;
+          bannerSub.textContent = `${rawItems.length} canciones • Se guardarán en el orden exacto del link`;
+          banner.style.display = 'flex';
+        }
+
+        resHeader.textContent = `${collectionTitle} (${rawItems.length} canciones en orden)`;
+        renderSearchResults();
+      } catch {
+        resHeader.textContent = 'Error al leer el enlace de YouTube';
+      }
+      return true;
+    }
+
     // ==================== BÚSQUEDA AUTÓNOMA (ONLINE SEARCH) ====================
     async function searchOnline(query) {
       const trimmed = (query || '').trim();
@@ -2768,8 +2988,13 @@
         return;
       }
 
-      if (/open\.spotify\.com/i.test(trimmed)) {
+      if (/(?:open\.spotify\.com|spotify\.link|spoti\.fi|spotify:(?:track|playlist|album):)/i.test(trimmed)) {
         await importSpotifyLinkMobile(trimmed);
+        return;
+      }
+
+      if (/(?:youtube\.com|youtu\.be|music\.youtube\.com)/i.test(trimmed)) {
+        await importYoutubeLinkMobile(trimmed);
         return;
       }
 
@@ -2828,12 +3053,29 @@
     });
 
     let searchTimer = null;
-    document.getElementById('searchInput').oninput = (e) => {
+    const mobileSearchInput = document.getElementById('searchInput');
+    if (mobileSearchInput) {
+      mobileSearchInput.oninput = (e) => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          searchOnline(e.target.value);
+        }, 350);
+      };
+      mobileSearchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          clearTimeout(searchTimer);
+          searchOnline(mobileSearchInput.value);
+        }
+      });
+      mobileSearchInput.addEventListener('paste', () => {
+        clearTimeout(searchTimer);
+        setTimeout(() => searchOnline(mobileSearchInput.value), 80);
+      });
+    }
+    document.getElementById('btnMobileSearchGo')?.addEventListener('click', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
-        searchOnline(e.target.value);
-      }, 400);
-    };
+      searchOnline(document.getElementById('searchInput')?.value || '');
+    });
 
     // Inicializar
     
@@ -3029,7 +3271,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.10';
+    const CURRENT_CLIENT_VERSION = '1.5.11';
 
     function initPlaylistsUI() {
       loadPlaylists();

@@ -34,7 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.10";
+    private static final String DEFAULT_VERSION = "1.5.11";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";
     private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
@@ -91,11 +91,41 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public String resolveRedirectUrl(String urlString) {
+            String current = urlString;
+            for (int i = 0; i < 6; i++) {
+                try {
+                    URL url = new URL(current);
+                    HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36");
+                    conn.setConnectTimeout(8000);
+                    conn.setReadTimeout(8000);
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        if (loc != null && !loc.isEmpty()) {
+                            current = new URL(url, loc).toString();
+                            continue;
+                        }
+                    }
+                    return current;
+                } catch (Exception e) {
+                    return current;
+                }
+            }
+            return current;
+        }
+
+        @JavascriptInterface
         public String fetchUrl(String urlString) {
             try {
-                URL url = new URL(urlString);
+                String resolved = resolveRedirectUrl(urlString);
+                URL url = new URL(resolved);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
+                conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
                 conn.setConnectTimeout(12000);
                 conn.setReadTimeout(12000);
                 BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
