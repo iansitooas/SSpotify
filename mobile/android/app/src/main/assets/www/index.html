@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>SSpotify</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#121212" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="assets/icon.png" />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+  <style>
+    :root {
+      --sp-bg: #121212;
+      --sp-surface: #1e1e1e;
+      --sp-elevated: #282828;
+      --sp-accent: #1db954;
+      --sp-white: #ffffff;
+      --sp-subdued: #b3b3b3;
+      --sp-border: rgba(255, 255, 255, 0.08);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      background: var(--sp-bg);
+      color: var(--sp-white);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+      padding-bottom: calc(130px + var(--safe-bottom));
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(18, 18, 18, 0.96);
+      backdrop-filter: blur(16px);
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--sp-border);
+    }
+    .header-logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--sp-white);
+      letter-spacing: -0.5px;
+    }
+    .header-logo span {
+      color: var(--sp-accent);
+    }
+    .header-badge {
+      background: rgba(29, 185, 84, 0.15);
+      color: var(--sp-accent);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(29, 185, 84, 0.3);
+    }
+    .nav-tabs-content {
+      display: none;
+    }
+    .nav-tabs-content.active {
+      display: block;
+    }
+    /* SEARCH VIEW */
+    .search-box {
+      padding: 14px 16px 8px;
+    }
+    .search-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-input {
+      width: 100%;
+      background: var(--sp-surface);
+      border: 1px solid var(--sp-border);
+      color: var(--sp-white);
+      padding: 12px 14px 12px 42px;
+      border-radius: 12px;
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-input:focus {
+      border-color: var(--sp-accent);
+    }
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      width: 18px;
+      height: 18px;
+      color: var(--sp-subdued);
+    }
+    .section-title {
+      padding: 14px 16px 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--sp-subdued);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tracks-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .track-card {
+      display: flex;
+      align-items: center;
+      padding: 10px 16px;
+      gap: 12px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .track-card:active {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .track-card.playing {
+      background: rgba(29, 185, 84, 0.1);
+    }
+    .track-thumb {
+      width: 50px;
+      height: 50px;
+      border-radius: 8px;
+      background: var(--sp-surface);
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--sp-subdued);
+      font-size: 20px;
+    }
+    .track-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .track-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .track-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--sp-white);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .track-card.playing .track-title {
+      color: var(--sp-accent);
+    }
+    .track-artist {
+      font-size: 13px;
+      color: var(--sp-subdued);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+    }
+    .track-right-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .btn-dl {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid var(--sp-border);
+      color: var(--sp-white);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .btn-dl.saved {
+      background: rgba(29, 185, 84, 0.2);
+      border-color: var(--sp-accent);
+      color: var(--sp-accent);
+    }
+    .btn-del-mini {
+      background: transparent;
+      border: none;
+      color: #f87171;
+      padding: 6px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    /* BOTTOM FLOATING PLAYER BAR */
+    .bottom-player {
+      position: fixed;
+      bottom: calc(64px + var(--safe-bottom));
+      left: 10px;
+      right: 10px;
+      background: #282828;
+      border-radius: 10px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      z-index: 100;
+      cursor: pointer;
+    }
+    .bottom-player.hidden {
+      display: none;
+    }
+    .bp-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 6px;
+      background: #181818;
+      overflow: hidden;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--sp-subdued);
+    }
+    .bp-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .bp-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .bp-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bp-artist {
+      font-size: 11.5px;
+      color: var(--sp-subdued);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bp-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .bp-btn {
+      background: transparent;
+      border: none;
+      color: var(--sp-white);
+      padding: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bp-play-btn {
+      width: 38px;
+      height: 38px;
+      background: var(--sp-white);
+      color: #000;
+      border-radius: 50%;
+    }
+    .bp-progress {
+      position: absolute;
+      bottom: 0;
+      left: 10px;
+      right: 10px;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .bp-progress-fill {
+      height: 100%;
+      background: var(--sp-accent);
+      width: 0%;
+      transition: width 0.1s linear;
+    }
+    /* BOTTOM NAVIGATION BAR */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: calc(58px + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+      background: rgba(18, 18, 18, 0.98);
+      backdrop-filter: blur(16px);
+      border-top: 1px solid var(--sp-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      z-index: 90;
+    }
+    .nav-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      border: none;
+      color: var(--sp-subdued);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 33.3%;
+      padding: 6px 0;
+      transition: color 0.15s;
+    }
+    .nav-item.active {
+      color: var(--sp-white);
+    }
+    .nav-item svg {
+      width: 22px;
+      height: 22px;
+    }
+    /* FULLSCREEN PLAYER MODAL */
+    .modal-player {
+      position: fixed;
+      inset: 0;
+      background: linear-gradient(180deg, #2b2b2b 0%, #121212 55%);
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      padding: 24px 24px calc(36px + var(--safe-bottom));
+      transform: translateY(100%);
+      transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .modal-player.open {
+      transform: translateY(0);
+    }
+    .mp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .mp-close-btn {
+      background: transparent;
+      border: none;
+      color: var(--sp-white);
+      padding: 8px;
+      cursor: pointer;
+    }
+    .mp-cover {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      max-height: 340px;
+      border-radius: 14px;
+      background: #181818;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+      margin: auto auto 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 64px;
+      color: var(--sp-subdued);
+    }
+    .mp-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .mp-meta {
+      margin-bottom: 20px;
+    }
+    .mp-title {
+      font-size: 22px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mp-artist {
+      font-size: 16px;
+      color: var(--sp-subdued);
+      margin-top: 4px;
+    }
+    .mp-timeline {
+      margin-bottom: 24px;
+    }
+    .mp-slider {
+      width: 100%;
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.2);
+      outline: none;
+    }
+    .mp-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ffffff;
+    }
+    .mp-times {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--sp-subdued);
+      margin-top: 6px;
+    }
+    .mp-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+    }
+    .mp-play-fab {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: var(--sp-white);
+      color: #000;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .toast {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #333333;
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 300;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .toast.show {
+      opacity: 1;
+    }
+    .empty-state {
+      padding: 50px 20px;
+      text-align: center;
+      color: var(--sp-subdued);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast">Notificación</div>
+
+  <header>
+    <div class="header-logo">
+      <span>SSpotify</span>
+    </div>
+    <div class="header-badge" id="storageBadge">💾 Guardadas en cel</div>
+  </header>
+
+  <!-- TAB 1: INICIO / EXPLORAR -->
+  <main id="tabHome" class="nav-tabs-content active">
+    <div class="section-title">
+      <span>Recomendadas para ti</span>
+    </div>
+    <div class="tracks-list" id="homeList">
+      <div class="empty-state">Cargando música destacada...</div>
+    </div>
+  </main>
+
+  <!-- TAB 2: BUSCADOR -->
+  <main id="tabSearch" class="nav-tabs-content">
+    <div class="search-box">
+      <div class="search-input-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="searchInput" class="search-input" placeholder="Buscar canciones, artistas o links..." />
+      </div>
+    </div>
+    <div class="section-title" id="searchResultsHeader">Resultados</div>
+    <div class="tracks-list" id="searchResultsList">
+      <div class="empty-state">Escribe un nombre o artista arriba para buscar música gratis.</div>
+    </div>
+  </main>
+
+  <!-- TAB 3: TU BIBLIOTECA (OFFLINE EN EL CELULAR) -->
+  <main id="tabLibrary" class="nav-tabs-content">
+    <div class="section-title">
+      <span>Descargas en tu celular</span>
+      <span id="libraryCountText" style="font-size:11px; font-weight:700; color:var(--sp-accent);">0 MP3s</span>
+    </div>
+    <div class="tracks-list" id="libraryList">
+      <div class="empty-state">No tienes canciones descargadas en tu celular aún.<br>Busca cualquier canción y toca "↓ Guardar" para escuchar sin internet.</div>
+    </div>
+  </main>
+
+  <!-- FLOATING BOTTOM PLAYER BAR -->
+  <div class="bottom-player hidden" id="bottomPlayer">
+    <div class="bp-progress">
+      <div class="bp-progress-fill" id="bpProgressFill"></div>
+    </div>
+    <div class="bp-thumb" id="bpThumb">♫</div>
+    <div class="bp-meta" id="bpMeta">
+      <div class="bp-title" id="bpTitle">Título</div>
+      <div class="bp-artist" id="bpArtist">Artista</div>
+    </div>
+    <div class="bp-controls">
+      <button class="bp-btn bp-play-btn" id="bpPlayPause">
+        <svg id="bpIconPlay" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+          <polygon points="6 4 20 12 6 20 6 4"></polygon>
+        </svg>
+        <svg id="bpIconPause" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" style="display:none;">
+          <rect x="6" y="4" width="4" height="16"></rect>
+          <rect x="14" y="4" width="4" height="16"></rect>
+        </svg>
+      </button>
+      <button class="bp-btn" id="bpNext">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 4 15 12 5 20 5 4"></polygon>
+          <line x1="19" y1="5" x2="19" y2="19"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION BAR -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" data-tab="tabHome">
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/>
+      </svg>
+      <span>Inicio</span>
+    </button>
+    <button class="nav-item" data-tab="tabSearch">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <span>Buscar</span>
+    </button>
+    <button class="nav-item" data-tab="tabLibrary">
+      <svg viewBox="0 0 24 24" fill="currentColor">
+        <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 10l-5-3.27v6.54L18 12z"/>
+      </svg>
+      <span>Tu Biblioteca</span>
+    </button>
+  </nav>
+
+  <!-- FULLSCREEN PLAYER MODAL -->
+  <div class="modal-player" id="modalPlayer">
+    <div class="mp-header">
+      <button class="mp-close-btn" id="mpCloseBtn">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+      <span style="font-size:13px; font-weight:700; text-transform:uppercase; color:var(--sp-subdued);">Reproduciendo</span>
+      <div style="width:26px;"></div>
+    </div>
+    <div class="mp-cover" id="mpCover">♫</div>
+    <div class="mp-meta">
+      <div class="mp-title" id="mpTitle">Título</div>
+      <div class="mp-artist" id="mpArtist">Artista</div>
+    </div>
+    <div class="mp-timeline">
+      <input type="range" class="mp-slider" id="mpSeekSlider" min="0" max="100" value="0" step="0.1" />
+      <div class="mp-times">
+        <span id="mpCurrentTime">0:00</span>
+        <span id="mpTotalTime">0:00</span>
+      </div>
+    </div>
+    <div class="mp-controls">
+      <button class="bp-btn" id="mpPrev">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="19 20 9 12 19 4 19 20"></polygon>
+          <line x1="5" y1="19" x2="5" y2="5"></line>
+        </svg>
+      </button>
+      <button class="mp-play-fab" id="mpPlayFab">
+        <svg id="mpIconPlay" viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+          <polygon points="6 4 20 12 6 20 6 4"></polygon>
+        </svg>
+        <svg id="mpIconPause" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" style="display:none;">
+          <rect x="6" y="4" width="4" height="16"></rect>
+          <rect x="14" y="4" width="4" height="16"></rect>
+        </svg>
+      </button>
+      <button class="bp-btn" id="mpNext">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="5 4 15 12 5 20 5 4"></polygon>
+          <line x1="19" y1="5" x2="19" y2="19"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <audio id="audioEl" preload="auto"></audio>
+
+  <script>
+    // ==================== INDEXEDDB OFFLINE STORAGE ENGINE ====================
+    const DB_NAME = 'SSpotifyMobileDB';
+    const DB_VERSION = 1;
+    let db = null;
+
+    function initDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains('tracks')) {
+            d.createObjectStore('tracks', { keyPath: 'id' });
+          }
+          if (!d.objectStoreNames.contains('audioBlobs')) {
+            d.createObjectStore('audioBlobs', { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve(db);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function getSavedTracks() {
+      if (!db) await initDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction('tracks', 'readonly');
+        const req = tx.objectStore('tracks').getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => resolve([]);
+      });
+    }
+
+    async function saveTrackOffline(track, audioBlob) {
+      if (!db) await initDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(['tracks', 'audioBlobs'], 'readwrite');
+        tx.objectStore('tracks').put(track);
+        if (audioBlob) {
+          tx.objectStore('audioBlobs').put({ id: track.id, blob: audioBlob });
+        }
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function deleteTrackOffline(trackId) {
+      if (!db) await initDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction(['tracks', 'audioBlobs'], 'readwrite');
+        tx.objectStore('tracks').delete(trackId);
+        tx.objectStore('audioBlobs').delete(trackId);
+        tx.oncomplete = () => resolve(true);
+      });
+    }
+
+    async function getAudioBlob(trackId) {
+      if (!db) await initDb();
+      return new Promise((resolve) => {
+        const tx = db.transaction('audioBlobs', 'readonly');
+        const req = tx.objectStore('audioBlobs').get(trackId);
+        req.onsuccess = () => resolve(req.result ? req.result.blob : null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    // ==================== APP STATE & AUDIO ENGINE ====================
+    let savedTracks = [];
+    let currentQueue = [];
+    let currentIndex = -1;
+    let currentObjectUrl = null;
+
+    const audio = document.getElementById('audioEl');
+    const bottomPlayer = document.getElementById('bottomPlayer');
+    const bpThumb = document.getElementById('bpThumb');
+    const bpTitle = document.getElementById('bpTitle');
+    const bpArtist = document.getElementById('bpArtist');
+    const bpProgressFill = document.getElementById('bpProgressFill');
+    const bpPlayPause = document.getElementById('bpPlayPause');
+    const bpIconPlay = document.getElementById('bpIconPlay');
+    const bpIconPause = document.getElementById('bpIconPause');
+    const bpNext = document.getElementById('bpNext');
+
+    const modalPlayer = document.getElementById('modalPlayer');
+    const mpCloseBtn = document.getElementById('mpCloseBtn');
+    const mpCover = document.getElementById('mpCover');
+    const mpTitle = document.getElementById('mpTitle');
+    const mpArtist = document.getElementById('mpArtist');
+    const mpSeekSlider = document.getElementById('mpSeekSlider');
+    const mpCurrentTime = document.getElementById('mpCurrentTime');
+    const mpTotalTime = document.getElementById('mpTotalTime');
+    const mpPlayFab = document.getElementById('mpPlayFab');
+    const mpIconPlay = document.getElementById('mpIconPlay');
+    const mpIconPause = document.getElementById('mpIconPause');
+    const mpPrev = document.getElementById('mpPrev');
+    const mpNext = document.getElementById('mpNext');
+
+    function showToast(text) {
+      const t = document.getElementById('toast');
+      t.textContent = text;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2400);
+    }
+
+    function formatDuration(sec) {
+      if (!sec || isNaN(sec)) return '0:00';
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    // ==================== REPRODUCCIÓN & ANDROID MEDIASESSION ====================
+    async function playTrackByIndex(idx) {
+      if (idx < 0 || idx >= currentQueue.length) return;
+      currentIndex = idx;
+      const track = currentQueue[currentIndex];
+
+      if (currentObjectUrl) {
+        URL.revokeObjectURL(currentObjectUrl);
+        currentObjectUrl = null;
+      }
+
+      // 1. Probar si está guardado en el celular (IndexedDB)
+      const offlineBlob = await getAudioBlob(track.id);
+      if (offlineBlob) {
+        currentObjectUrl = URL.createObjectURL(offlineBlob);
+        audio.src = currentObjectUrl;
+      } else if (track.streamUrl) {
+        audio.src = track.streamUrl;
+      } else {
+        showToast('Descargando audio...');
+        // Buscar audio stream
+        try {
+          const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
+          const json = await res.json();
+          if (json.results && json.results[0]?.previewUrl) {
+            audio.src = json.results[0].previewUrl;
+          }
+        } catch {
+          audio.src = track.previewUrl || '';
+        }
+      }
+
+      audio.play().catch(() => {});
+      updateUIForTrack(track);
+
+      // Notificación de Android y Controles de Pantalla de Bloqueo
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: 'SSpotify Offline',
+          artwork: track.thumbnail ? [{ src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' }] : []
+        });
+
+        navigator.mediaSession.setActionHandler('play', () => audio.play());
+        navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+        navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+        navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+      }
+    }
+
+    function updateUIForTrack(t) {
+      bottomPlayer.classList.remove('hidden');
+      bpThumb.innerHTML = t.thumbnail ? `<img src="${t.thumbnail}" alt="" />` : '♫';
+      bpTitle.textContent = t.title;
+      bpArtist.textContent = t.artist;
+
+      mpCover.innerHTML = t.thumbnail ? `<img src="${t.thumbnail}" alt="" />` : '♫';
+      mpTitle.textContent = t.title;
+      mpArtist.textContent = t.artist;
+      updatePlayIcons(true);
+      renderAllViews();
+    }
+
+    function updatePlayIcons(playing) {
+      bpIconPlay.style.display = playing ? 'none' : 'block';
+      bpIconPause.style.display = playing ? 'block' : 'none';
+      mpIconPlay.style.display = playing ? 'none' : 'block';
+      mpIconPause.style.display = playing ? 'block' : 'none';
+    }
+
+    function togglePlay() {
+      if (!audio.src) return;
+      if (audio.paused) {
+        audio.play().catch(() => {});
+        updatePlayIcons(true);
+      } else {
+        audio.pause();
+        updatePlayIcons(false);
+      }
+    }
+
+    function playNext() {
+      if (!currentQueue.length) return;
+      playTrackByIndex((currentIndex + 1) % currentQueue.length);
+    }
+
+    function playPrev() {
+      if (audio.currentTime > 3) {
+        audio.currentTime = 0;
+      } else if (currentIndex > 0) {
+        playTrackByIndex(currentIndex - 1);
+      }
+    }
+
+    bpPlayPause.onclick = (e) => { e.stopPropagation(); togglePlay(); };
+    mpPlayFab.onclick = () => togglePlay();
+    bpNext.onclick = (e) => { e.stopPropagation(); playNext(); };
+    mpNext.onclick = () => playNext();
+    mpPrev.onclick = () => playPrev();
+
+    audio.onplay = () => updatePlayIcons(true);
+    audio.onpause = () => updatePlayIcons(false);
+    audio.onended = () => playNext();
+
+    audio.ontimeupdate = () => {
+      if (!isNaN(audio.duration) && audio.duration > 0) {
+        const pct = (audio.currentTime / audio.duration) * 100;
+        bpProgressFill.style.width = `${pct}%`;
+        mpSeekSlider.value = pct;
+        mpCurrentTime.textContent = formatDuration(audio.currentTime);
+        mpTotalTime.textContent = formatDuration(audio.duration);
+      }
+    };
+
+    mpSeekSlider.oninput = () => {
+      if (!isNaN(audio.duration)) {
+        audio.currentTime = (mpSeekSlider.value / 100) * audio.duration;
+      }
+    };
+
+    bottomPlayer.onclick = () => modalPlayer.classList.add('open');
+    mpCloseBtn.onclick = () => modalPlayer.classList.remove('open');
+
+    // ==================== DESCARGA OFFLINE AL CELULAR ====================
+    async function handleDownloadTrack(track, btnEl) {
+      const isSaved = savedTracks.some(t => t.id === track.id);
+      if (isSaved) {
+        // Eliminar del celular
+        await deleteTrackOffline(track.id);
+        savedTracks = await getSavedTracks();
+        showToast(`🗑️ "${track.title}" eliminada de tu celular.`);
+        renderAllViews();
+        return;
+      }
+
+      btnEl.textContent = 'Descargando...';
+      try {
+        let streamUrl = track.streamUrl || track.previewUrl;
+        if (!streamUrl) {
+          const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
+          const json = await res.json();
+          streamUrl = json.results?.[0]?.previewUrl;
+        }
+
+        if (!streamUrl) throw new Error('No se pudo obtener el audio');
+        const audioRes = await fetch(streamUrl);
+        const blob = await audioRes.blob();
+
+        const trackToSave = {
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          thumbnail: track.thumbnail,
+          duration: track.duration,
+          savedAt: Date.now()
+        };
+
+        await saveTrackOffline(trackToSave, blob);
+        savedTracks = await getSavedTracks();
+        showToast(`💾 "${track.title}" guardada en tu celular.`);
+        renderAllViews();
+      } catch (err) {
+        showToast('⚠️ No se pudo descargar en este momento');
+        btnEl.textContent = '↓ Guardar';
+      }
+    }
+
+    // ==================== RENDERIZADO DE CANCIONES ====================
+    function createTrackRow(track, listRef, index) {
+      const current = currentQueue[currentIndex];
+      const isPlaying = current && current.id === track.id;
+      const isSaved = savedTracks.some(t => t.id === track.id);
+
+      const div = document.createElement('div');
+      div.className = `track-card ${isPlaying ? 'playing' : ''}`;
+      div.innerHTML = `
+        <div class="track-thumb">
+          ${track.thumbnail ? `<img src="${track.thumbnail}" loading="lazy" alt="" />` : '♫'}
+        </div>
+        <div class="track-meta">
+          <div class="track-title">${track.title}</div>
+          <div class="track-artist">${track.artist}</div>
+        </div>
+        <div class="track-right-actions">
+          <button class="btn-dl ${isSaved ? 'saved' : ''}">
+            ${isSaved ? '✓ En cel' : '↓ Guardar'}
+          </button>
+          ${isSaved ? `<button class="btn-del-mini" title="Borrar del celular">✕</button>` : ''}
+        </div>
+      `;
+
+      div.onclick = (e) => {
+        if (e.target.closest('button')) return;
+        currentQueue = listRef;
+        playTrackByIndex(index);
+      };
+
+      const dlBtn = div.querySelector('.btn-dl');
+      dlBtn.onclick = (e) => {
+        e.stopPropagation();
+        handleDownloadTrack(track, dlBtn);
+      };
+
+      const delMini = div.querySelector('.btn-del-mini');
+      if (delMini) {
+        delMini.onclick = async (e) => {
+          e.stopPropagation();
+          await deleteTrackOffline(track.id);
+          savedTracks = await getSavedTracks();
+          showToast(`🗑️ "${track.title}" eliminada de tu celular.`);
+          renderAllViews();
+        };
+      }
+
+      return div;
+    }
+
+    async function renderLibraryView() {
+      savedTracks = await getSavedTracks();
+      const libraryList = document.getElementById('libraryList');
+      const countText = document.getElementById('libraryCountText');
+      countText.textContent = `${savedTracks.length} canciones`;
+
+      libraryList.innerHTML = '';
+      if (!savedTracks.length) {
+        libraryList.innerHTML = `<div class="empty-state">No tienes canciones descargadas en tu celular aún.<br>Busca cualquier canción y toca "↓ Guardar" para escuchar sin internet.</div>`;
+        return;
+      }
+
+      savedTracks.forEach((t, i) => {
+        libraryList.appendChild(createTrackRow(t, savedTracks, i));
+      });
+    }
+
+    let searchResultsData = [];
+    function renderSearchResults() {
+      const container = document.getElementById('searchResultsList');
+      container.innerHTML = '';
+      if (!searchResultsData.length) {
+        container.innerHTML = `<div class="empty-state">No se encontraron resultados para tu búsqueda.</div>`;
+        return;
+      }
+      searchResultsData.forEach((t, i) => {
+        container.appendChild(createTrackRow(t, searchResultsData, i));
+      });
+    }
+
+    let homeTracksData = [];
+    function renderHomeView() {
+      const container = document.getElementById('homeList');
+      container.innerHTML = '';
+      if (!homeTracksData.length) {
+        container.innerHTML = `<div class="empty-state">Cargando música destacada...</div>`;
+        return;
+      }
+      homeTracksData.forEach((t, i) => {
+        container.appendChild(createTrackRow(t, homeTracksData, i));
+      });
+    }
+
+    function renderAllViews() {
+      renderLibraryView();
+      if (searchResultsData.length) renderSearchResults();
+      if (homeTracksData.length) renderHomeView();
+    }
+
+    // ==================== BÚSQUEDA AUTÓNOMA (ONLINE SEARCH) ====================
+    async function searchOnline(query) {
+      if (!query.trim()) return;
+      const resHeader = document.getElementById('searchResultsHeader');
+      resHeader.textContent = `Buscando "${query}"...`;
+      try {
+        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=30`);
+        const json = await res.json();
+        searchResultsData = (json.results || []).map(r => ({
+          id: String(r.trackId),
+          title: r.trackName,
+          artist: r.artistName,
+          thumbnail: r.artworkUrl100 ? r.artworkUrl100.replace('100x100', '300x300') : '',
+          duration: Math.round(r.trackTimeMillis / 1000),
+          previewUrl: r.previewUrl,
+          streamUrl: r.previewUrl
+        }));
+        resHeader.textContent = `Resultados para "${query}" (${searchResultsData.length})`;
+        renderSearchResults();
+      } catch (err) {
+        resHeader.textContent = 'Sin conexión a internet';
+        document.getElementById('searchResultsList').innerHTML = `<div class="empty-state">No se pudo buscar en línea.<br>Puedes seguir escuchando tus canciones descargadas en <strong>Tu Biblioteca</strong>.</div>`;
+      }
+    }
+
+    // Cargar canciones recomendadas al arrancar
+    async function loadFeaturedHome() {
+      try {
+        const res = await fetch('https://itunes.apple.com/search?term=latin+pop+hits&media=music&entity=song&limit=15');
+        const json = await res.json();
+        homeTracksData = (json.results || []).map(r => ({
+          id: String(r.trackId),
+          title: r.trackName,
+          artist: r.artistName,
+          thumbnail: r.artworkUrl100 ? r.artworkUrl100.replace('100x100', '300x300') : '',
+          duration: Math.round(r.trackTimeMillis / 1000),
+          previewUrl: r.previewUrl,
+          streamUrl: r.previewUrl
+        }));
+        renderHomeView();
+      } catch {}
+    }
+
+    // ==================== TABS DE NAVEGACIÓN ====================
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.nav-tabs-content').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        const tabId = btn.getAttribute('data-tab');
+        document.getElementById(tabId)?.classList.add('active');
+        if (tabId === 'tabLibrary') renderLibraryView();
+      };
+    });
+
+    let searchTimer = null;
+    document.getElementById('searchInput').oninput = (e) => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchOnline(e.target.value);
+      }, 400);
+    };
+
+    // Inicializar
+    (async function init() {
+      await initDb();
+      await renderLibraryView();
+      loadFeaturedHome();
+    })();
+  </script>
+</body>
+</html>
