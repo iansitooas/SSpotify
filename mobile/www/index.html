@@ -479,6 +479,500 @@
       height: 18px;
       color: var(--sp-subdued);
     }
+    /* SPOTIFY GREETING & HEADER ESTILO SPOTIFY */
+    .sp-greeting-row {
+      padding: 18px 16px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sp-greeting-text {
+      font-size: 22px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.5px;
+    }
+
+    /* BIBLIOTECA ESTILO SPOTIFY */
+    .lib-header {
+      padding: 16px 16px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lib-title-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .lib-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #535353;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .lib-title {
+      font-size: 22px;
+      font-weight: 800;
+      color: #fff;
+      letter-spacing: -0.5px;
+    }
+    .lib-actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .lib-action-btn {
+      background: transparent;
+      border: none;
+      color: #b3b3b3;
+      cursor: pointer;
+      padding: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      transition: color 0.15s, transform 0.15s;
+    }
+    .lib-action-btn:active {
+      color: #fff;
+      transform: scale(0.9);
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .lib-chips-bar {
+      display: flex;
+      gap: 8px;
+      padding: 4px 16px 14px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .lib-chips-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .lib-chip {
+      background: #2a2a2a;
+      border: none;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .lib-chip.active {
+      background: #1ed760;
+      color: #000;
+      font-weight: 800;
+    }
+
+    /* PLAYLIST CARD (ITEM DE BIBLIOTECA) */
+    .playlist-item-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 10px 16px;
+      cursor: pointer;
+      transition: background 0.15s;
+      border-radius: 8px;
+    }
+    .playlist-item-card:active {
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .pl-thumb {
+      width: 56px;
+      height: 56px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      flex-shrink: 0;
+      overflow: hidden;
+      background: #282828;
+    }
+    .pl-thumb.liked-songs {
+      background: linear-gradient(135deg, #450af5 0%, #8e8ee5 100%);
+      color: #fff;
+    }
+    .pl-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .pl-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .pl-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 3px;
+    }
+    .pl-subtitle {
+      font-size: 12px;
+      color: #b3b3b3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pl-more-btn {
+      background: transparent;
+      border: none;
+      color: #b3b3b3;
+      padding: 8px;
+      cursor: pointer;
+      font-size: 18px;
+    }
+
+    /* VISTA DE DETALLE DE PLAYLIST */
+    .playlist-detail-view {
+      display: none;
+      position: fixed;
+      inset: 0;
+      bottom: calc(58px + var(--safe-bottom));
+      background: #121212;
+      z-index: 95;
+      overflow-y: auto;
+      flex-direction: column;
+      animation: fadeInView 0.2s ease-out;
+    }
+    .playlist-detail-view.open {
+      display: flex;
+    }
+    @keyframes fadeInView {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .pdv-header-bar {
+      position: sticky;
+      top: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      background: rgba(18, 18, 18, 0.95);
+      backdrop-filter: blur(12px);
+      z-index: 10;
+    }
+    .pdv-back-btn, .pdv-opt-btn {
+      background: transparent;
+      border: none;
+      color: #fff;
+      padding: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+    .pdv-back-btn:active, .pdv-opt-btn:active {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .pdv-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 20px 20px;
+      background: linear-gradient(180deg, rgba(30, 215, 96, 0.18) 0%, rgba(18, 18, 18, 0) 100%);
+      text-align: center;
+    }
+    .pdv-cover {
+      width: 140px;
+      height: 140px;
+      border-radius: 8px;
+      box-shadow: 0 14px 35px rgba(0, 0, 0, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 52px;
+      overflow: hidden;
+      margin-bottom: 16px;
+      background: #282828;
+    }
+    .pdv-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .pdv-name {
+      font-size: 22px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 4px;
+    }
+    .pdv-desc {
+      font-size: 13px;
+      color: #b3b3b3;
+      margin-bottom: 6px;
+    }
+    .pdv-meta {
+      font-size: 12px;
+      color: #888;
+    }
+    .pdv-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px 14px;
+    }
+    .btn-add-songs-mini {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-add-songs-mini:active {
+      background: rgba(255, 255, 255, 0.18);
+    }
+    .btn-sp-play-fab {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: #1ed760;
+      color: #000;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 8px 22px rgba(30, 215, 96, 0.4);
+      transition: transform 0.15s;
+    }
+    .btn-sp-play-fab:active {
+      transform: scale(0.92);
+    }
+
+    /* MODAL: CREAR PLAYLIST */
+    .modal-create-pl {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.85);
+      backdrop-filter: blur(8px);
+      z-index: 1050;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .mcp-box {
+      width: 100%;
+      max-width: 330px;
+      background: #282828;
+      border-radius: 16px;
+      padding: 24px 20px;
+      text-align: center;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.9);
+      animation: scaleUpModal 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    @keyframes scaleUpModal {
+      from { transform: scale(0.92); opacity: 0; }
+      to { transform: scale(1); opacity: 1; }
+    }
+    .mcp-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: #fff;
+      margin-bottom: 6px;
+    }
+    .mcp-subtitle {
+      font-size: 12px;
+      color: #b3b3b3;
+      margin-bottom: 20px;
+    }
+    .mcp-input {
+      width: 100%;
+      background: #3e3e3e;
+      border: none;
+      border-bottom: 2px solid #1ed760;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      padding: 12px 14px;
+      border-radius: 6px;
+      outline: none;
+      margin-bottom: 24px;
+      box-sizing: border-box;
+      text-align: center;
+    }
+    .mcp-buttons {
+      display: flex;
+      gap: 12px;
+    }
+    .mcp-btn-cancel {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #b3b3b3;
+      font-size: 14px;
+      font-weight: 700;
+      padding: 12px;
+      cursor: pointer;
+    }
+    .mcp-btn-create {
+      flex: 1;
+      background: #1ed760;
+      color: #000;
+      border: none;
+      font-size: 14px;
+      font-weight: 800;
+      padding: 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .mcp-btn-create:active {
+      transform: scale(0.96);
+    }
+
+    /* MODAL: AGREGAR A PLAYLIST */
+    .modal-add-to-pl {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      backdrop-filter: blur(6px);
+      z-index: 1020;
+      display: none;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .matp-sheet {
+      background: #181818;
+      border-top-left-radius: 20px;
+      border-top-right-radius: 20px;
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 16px calc(24px + var(--safe-bottom));
+      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.9);
+      animation: slideUpSheet 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .matp-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .matp-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #fff;
+    }
+    .btn-new-pl-shortcut {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .matp-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      max-height: 52vh;
+    }
+    .matp-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .matp-item:active {
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .matp-item.checked {
+      background: rgba(30, 215, 96, 0.1);
+    }
+    .matp-check-box {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #000;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .matp-item.checked .matp-check-box {
+      background: #1ed760;
+      border-color: #1ed760;
+    }
+
+    /* BOTÓN DE MÁS OPCIONES EN CANCIONES */
+    .btn-more-options {
+      background: transparent;
+      border: none;
+      color: var(--sp-subdued);
+      padding: 6px 8px;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+    .btn-more-options:active {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    /* FULLSCREEN PLAYER AGREGAR A PLAYLIST */
+    .mp-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .mp-meta-left {
+      flex: 1;
+      min-width: 0;
+    }
+    .mp-add-pl-btn {
+      background: transparent;
+      border: none;
+      color: #b3b3b3;
+      padding: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+    }
+    .mp-add-pl-btn:active {
+      color: #1ed760;
+      transform: scale(1.1);
+    }
+
     .section-title {
       padding: 14px 16px 8px;
       font-size: 13px;
@@ -972,7 +1466,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v1.5.8</span>
+        <span id="otaHeaderVersion">v1.5.9</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" title="Modo de almacenamiento: Celular o Google Drive">
         <span id="storageBadgeIcon">💾</span>
@@ -1105,6 +1599,9 @@
 
   <!-- TAB 1: INICIO / EXPLORAR -->
   <main id="tabHome" class="nav-tabs-content active">
+    <div class="sp-greeting-row">
+      <div class="sp-greeting-text" id="spGreetingText">Buenas tardes</div>
+    </div>
     <div class="section-title">
       <span>Recomendadas para ti</span>
     </div>
@@ -1130,16 +1627,111 @@
     </div>
   </main>
 
-  <!-- TAB 3: TU BIBLIOTECA (OFFLINE EN EL CELULAR) -->
+  <!-- TAB 3: TU BIBLIOTECA (PLAYLISTS & DESCARGAS ESTILO SPOTIFY) -->
   <main id="tabLibrary" class="nav-tabs-content">
-    <div class="section-title">
-      <span>Descargas en tu celular</span>
-      <span id="libraryCountText" style="font-size:11px; font-weight:700; color:var(--sp-accent);">0 MP3s</span>
+    <div class="lib-header">
+      <div class="lib-title-row">
+        <div class="lib-avatar" id="libAvatar">S</div>
+        <div class="lib-title">Tu biblioteca</div>
+      </div>
+      <div class="lib-actions">
+        <button type="button" class="lib-action-btn" id="btnOpenCreatePlaylist" title="Crear nueva playlist">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
     </div>
+
+    <!-- CHIPS DE FILTRO ESTILO SPOTIFY -->
+    <div class="lib-chips-bar">
+      <button type="button" class="lib-chip active" data-filter="all">Todo</button>
+      <button type="button" class="lib-chip" data-filter="playlists">Playlists</button>
+      <button type="button" class="lib-chip" data-filter="downloaded">Descargas</button>
+    </div>
+
+    <!-- LISTA PRINCIPAL DE BIBLIOTECA (PLAYLISTS & CANCIONES) -->
     <div class="tracks-list" id="libraryList">
-      <div class="empty-state">No tienes canciones descargadas en tu celular aún.<br>Busca cualquier canción y toca "↓ Guardar" para escuchar sin internet.</div>
+      <!-- Se inyecta dinámicamente -->
     </div>
   </main>
+
+  <!-- VISTA DE DETALLE DE PLAYLIST (ESTILO SPOTIFY) -->
+  <div class="playlist-detail-view" id="viewPlaylistDetail">
+    <div class="pdv-header-bar">
+      <button type="button" class="pdv-back-btn" id="btnBackFromPlaylist" title="Volver a la biblioteca">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <line x1="19" y1="12" x2="5" y2="12"></line>
+          <polyline points="12 19 5 12 12 5"></polyline>
+        </svg>
+      </button>
+      <div class="pdv-actions-right">
+        <button type="button" class="pdv-opt-btn" id="btnPlaylistOptions" title="Opciones de playlist">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+            <circle cx="12" cy="5" r="2"></circle>
+            <circle cx="12" cy="12" r="2"></circle>
+            <circle cx="12" cy="19" r="2"></circle>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="pdv-hero">
+      <div class="pdv-cover" id="pdvCover">🎵</div>
+      <div class="pdv-name" id="pdvName">Nombre de la playlist</div>
+      <div class="pdv-desc" id="pdvDesc">Playlist creada por ti</div>
+      <div class="pdv-meta" id="pdvMeta">0 canciones</div>
+    </div>
+
+    <div class="pdv-actions-row">
+      <button type="button" class="btn-add-songs-mini" id="btnAddSongsToPl">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+        <span>Agregar canciones</span>
+      </button>
+      <button type="button" class="btn-sp-play-fab" id="btnPlayAllPlaylist" title="Reproducir playlist">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+          <polygon points="6 4 20 12 6 20 6 4"></polygon>
+        </svg>
+      </button>
+    </div>
+
+    <div class="tracks-list" id="pdvTracksList">
+      <!-- Canciones de la playlist -->
+    </div>
+  </div>
+
+  <!-- MODAL: CREAR PLAYLIST (SPOTIFY STYLE) -->
+  <div class="modal-create-pl" id="modalCreatePlaylist">
+    <div class="mcp-box">
+      <div class="mcp-title">Ponle un nombre a tu playlist</div>
+      <div class="mcp-subtitle">Crea una lista para cualquier momento del día</div>
+      <input type="text" id="createPlaylistInput" class="mcp-input" placeholder="Mi playlist nº 1" maxlength="40" />
+      <div class="mcp-buttons">
+        <button type="button" class="mcp-btn-cancel" id="btnCancelCreatePlaylist">Cancelar</button>
+        <button type="button" class="mcp-btn-create" id="btnConfirmCreatePlaylist">Crear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: AGREGAR A PLAYLIST (BOTTOM SHEET SPOTIFY) -->
+  <div class="modal-add-to-pl" id="modalAddToPlaylist">
+    <div class="matp-sheet">
+      <div class="matp-header">
+        <div class="matp-title">Agregar a la playlist</div>
+        <button type="button" class="btn-new-pl-shortcut" id="btnNewPlaylistFromAdd">
+          <span>+</span>
+          <span>Nueva playlist</span>
+        </button>
+      </div>
+      <div class="matp-list" id="matpPlaylistsList">
+        <!-- Lista de playlists -->
+      </div>
+    </div>
+  </div>
 
   <!-- FLOATING BOTTOM PLAYER BAR -->
   <div class="bottom-player hidden" id="bottomPlayer">
@@ -1206,8 +1798,17 @@
     </div>
     <div class="mp-cover" id="mpCover">♫</div>
     <div class="mp-meta">
-      <div class="mp-title" id="mpTitle">Título</div>
-      <div class="mp-artist" id="mpArtist">Artista</div>
+      <div class="mp-meta-left">
+        <div class="mp-title" id="mpTitle">Título</div>
+        <div class="mp-artist" id="mpArtist">Artista</div>
+      </div>
+      <button class="mp-add-pl-btn" id="mpAddCurrentToPlaylist" title="Agregar a playlist">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="16"></line>
+          <line x1="8" y1="12" x2="16" y2="12"></line>
+        </svg>
+      </button>
     </div>
     <div class="mp-timeline">
       <input type="range" class="mp-slider" id="mpSeekSlider" min="0" max="100" value="0" step="0.1" />
@@ -1529,8 +2130,195 @@
       }
     }
 
+    // ==================== SISTEMA DE PLAYLISTS & CATÁLOGO (ESTILO SPOTIFY) ====================
+    let playlists = [];
+    let trackCatalog = {};
+    let activePlaylistId = null;
+    let libFilter = 'all'; // 'all' | 'playlists' | 'downloaded'
+
+    function loadPlaylists() {
+      try {
+        const raw = localStorage.getItem('sspotify_mobile_playlists');
+        playlists = raw ? JSON.parse(raw) : [];
+      } catch {
+        playlists = [];
+      }
+      if (!playlists || !playlists.length) {
+        playlists = [
+          {
+            id: 'pl_favoritas',
+            name: 'Mis Favoritas',
+            description: 'Playlist de canciones favoritas',
+            trackIds: [],
+            createdAt: Date.now()
+          }
+        ];
+        savePlaylists();
+      }
+
+      try {
+        const rawCat = localStorage.getItem('sspotify_mobile_track_catalog');
+        trackCatalog = rawCat ? JSON.parse(rawCat) : {};
+      } catch {
+        trackCatalog = {};
+      }
+    }
+
+    function savePlaylists() {
+      try {
+        localStorage.setItem('sspotify_mobile_playlists', JSON.stringify(playlists));
+      } catch {}
+    }
+
+    function cacheTrack(t) {
+      if (!t || !t.id) return;
+      trackCatalog[t.id] = {
+        id: t.id,
+        title: t.title,
+        artist: t.artist,
+        thumbnail: t.thumbnail,
+        duration: t.duration,
+        streamUrl: t.streamUrl || t.previewUrl,
+        previewUrl: t.previewUrl
+      };
+      try {
+        localStorage.setItem('sspotify_mobile_track_catalog', JSON.stringify(trackCatalog));
+      } catch {}
+    }
+
+    function openCreatePlaylistModal() {
+      const modal = document.getElementById('modalCreatePlaylist');
+      const input = document.getElementById('createPlaylistInput');
+      if (input) input.value = `Mi playlist nº ${playlists.length + 1}`;
+      if (modal) modal.style.display = 'flex';
+      setTimeout(() => input?.focus(), 150);
+    }
+
+    function handleCreatePlaylistConfirm() {
+      const input = document.getElementById('createPlaylistInput');
+      const name = (input?.value || '').trim() || `Mi playlist nº ${playlists.length + 1}`;
+      const newPl = {
+        id: 'pl_' + Date.now(),
+        name,
+        description: 'Playlist creada por ti',
+        trackIds: [],
+        createdAt: Date.now()
+      };
+      playlists.unshift(newPl);
+      savePlaylists();
+      document.getElementById('modalCreatePlaylist').style.display = 'none';
+      showToast(`✓ Playlist "${name}" creada`);
+      renderLibraryView();
+      openPlaylistDetail(newPl.id);
+    }
+
+    function openPlaylistDetail(playlistId) {
+      activePlaylistId = playlistId;
+      const pl = playlists.find(p => p.id === playlistId);
+      if (!pl) return;
+
+      const view = document.getElementById('viewPlaylistDetail');
+      document.getElementById('pdvName').textContent = pl.name;
+      document.getElementById('pdvDesc').textContent = pl.description || 'Playlist creada por ti';
+      document.getElementById('pdvMeta').textContent = `${pl.trackIds.length} canciones`;
+
+      const container = document.getElementById('pdvTracksList');
+      container.innerHTML = '';
+      if (!pl.trackIds.length) {
+        container.innerHTML = `<div class="empty-state">Esta playlist aún no tiene canciones.<br>Busca música y toca "⋮" para agregar aquí.</div>`;
+      } else {
+        const plTracks = pl.trackIds.map(id => trackCatalog[id] || savedTracks.find(t => t.id === id) || { id, title: 'Canción ' + id, artist: 'Desconocido' });
+        plTracks.forEach((t, idx) => {
+          container.appendChild(createTrackRow(t, plTracks, idx, { inPlaylistId: pl.id }));
+        });
+      }
+
+      view.classList.add('open');
+    }
+
+    function openPlaylistOptionsMenu(playlistId) {
+      const pl = playlists.find(p => p.id === playlistId);
+      if (!pl) return;
+      const confirmed = confirm(`Opciones para "${pl.name}":\n\n¿Deseas eliminar esta playlist?`);
+      if (confirmed) {
+        playlists = playlists.filter(p => p.id !== playlistId);
+        savePlaylists();
+        showToast(`🗑️ Playlist "${pl.name}" eliminada`);
+        document.getElementById('viewPlaylistDetail')?.classList.remove('open');
+        renderLibraryView();
+      }
+    }
+
+    let trackToAddPending = null;
+    function openAddToPlaylistModal(track, options = {}) {
+      trackToAddPending = track;
+      cacheTrack(track);
+      const modal = document.getElementById('modalAddToPlaylist');
+      const list = document.getElementById('matpPlaylistsList');
+      list.innerHTML = '';
+
+      if (options.inPlaylistId) {
+        const removeRow = document.createElement('div');
+        removeRow.className = 'matp-item';
+        removeRow.style.color = '#f87171';
+        removeRow.innerHTML = `
+          <div class="pl-thumb" style="background:rgba(239, 68, 68, 0.15); color:#f87171;">✕</div>
+          <div class="pl-meta">
+            <div class="pl-title" style="color:#f87171;">Quitar de esta playlist</div>
+            <div class="pl-subtitle">Remover la canción de la lista actual</div>
+          </div>
+        `;
+        removeRow.onclick = () => {
+          const pl = playlists.find(p => p.id === options.inPlaylistId);
+          if (pl) {
+            pl.trackIds = pl.trackIds.filter(id => id !== track.id);
+            savePlaylists();
+            showToast(`Canción eliminada de "${pl.name}"`);
+            modal.style.display = 'none';
+            openPlaylistDetail(pl.id);
+            renderLibraryView();
+          }
+        };
+        list.appendChild(removeRow);
+      }
+
+      playlists.forEach(pl => {
+        const isAlreadyIn = pl.trackIds.includes(track.id);
+        const item = document.createElement('div');
+        item.className = `matp-item ${isAlreadyIn ? 'checked' : ''}`;
+        item.innerHTML = `
+          <div class="pl-thumb">🎵</div>
+          <div class="pl-meta">
+            <div class="pl-title">${pl.name}</div>
+            <div class="pl-subtitle">${pl.trackIds.length} canciones</div>
+          </div>
+          <div class="matp-check-box">${isAlreadyIn ? '✓' : ''}</div>
+        `;
+        item.onclick = () => {
+          if (isAlreadyIn) {
+            pl.trackIds = pl.trackIds.filter(id => id !== track.id);
+            savePlaylists();
+            showToast(`Eliminada de "${pl.name}"`);
+          } else {
+            pl.trackIds.push(track.id);
+            savePlaylists();
+            showToast(`✓ Agregada a "${pl.name}"`);
+          }
+          modal.style.display = 'none';
+          if (activePlaylistId === pl.id) {
+            openPlaylistDetail(pl.id);
+          }
+          renderLibraryView();
+        };
+        list.appendChild(item);
+      });
+
+      modal.style.display = 'flex';
+    }
+
     // ==================== RENDERIZADO DE CANCIONES ====================
-    function createTrackRow(track, listRef, index) {
+    function createTrackRow(track, listRef, index, options = {}) {
+      cacheTrack(track);
       const current = currentQueue[currentIndex];
       const isPlaying = current && current.id === track.id;
       const isSaved = savedTracks.some(t => t.id === track.id);
@@ -1549,7 +2337,8 @@
           <button class="btn-dl ${isSaved ? 'saved' : ''}">
             ${isSaved ? '✓ Guardada' : (currentStorageMode === 'drive' ? '☁️ Drive' : '↓ Guardar')}
           </button>
-          ${isSaved ? `<button class="btn-del-mini" title="Borrar">✕</button>` : ''}
+          <button class="btn-more-options" title="Opciones">⋮</button>
+          ${isSaved && !options.inPlaylistId ? `<button class="btn-del-mini" title="Borrar del cel">✕</button>` : ''}
         </div>
       `;
 
@@ -1564,6 +2353,14 @@
         e.stopPropagation();
         handleDownloadTrack(track, dlBtn);
       };
+
+      const moreBtn = div.querySelector('.btn-more-options');
+      if (moreBtn) {
+        moreBtn.onclick = (e) => {
+          e.stopPropagation();
+          openAddToPlaylistModal(track, options);
+        };
+      }
 
       const delMini = div.querySelector('.btn-del-mini');
       if (delMini) {
@@ -1582,17 +2379,70 @@
     async function renderLibraryView() {
       savedTracks = await getSavedTracks();
       const libraryList = document.getElementById('libraryList');
-      const countText = document.getElementById('libraryCountText');
-      countText.textContent = `${savedTracks.length} canciones`;
-
+      if (!libraryList) return;
       libraryList.innerHTML = '';
-      if (!savedTracks.length) {
-        libraryList.innerHTML = `<div class="empty-state">No tienes canciones descargadas en tu celular aún.<br>Busca cualquier canción y toca "↓ Guardar" para escuchar sin internet.</div>`;
+
+      // Si el filtro es solo "Descargas"
+      if (libFilter === 'downloaded') {
+        if (!savedTracks.length) {
+          libraryList.innerHTML = `<div class="empty-state">No tienes canciones descargadas en tu celular aún.<br>Busca música y toca "↓ Guardar" para escuchar sin internet.</div>`;
+          return;
+        }
+        savedTracks.forEach((t, i) => {
+          libraryList.appendChild(createTrackRow(t, savedTracks, i));
+        });
         return;
       }
 
-      savedTracks.forEach((t, i) => {
-        libraryList.appendChild(createTrackRow(t, savedTracks, i));
+      // Tile especial estilo Spotify: "Canciones que te gustan" (Descargas)
+      if (libFilter === 'all') {
+        const likedCard = document.createElement('div');
+        likedCard.className = 'playlist-item-card';
+        likedCard.innerHTML = `
+          <div class="pl-thumb liked-songs">💚</div>
+          <div class="pl-meta">
+            <div class="pl-title">Canciones que te gustan</div>
+            <div class="pl-subtitle">Playlist • ${savedTracks.length} canciones descargadas</div>
+          </div>
+        `;
+        likedCard.onclick = () => {
+          libFilter = 'downloaded';
+          document.querySelectorAll('.lib-chip').forEach(c => {
+            c.classList.toggle('active', c.getAttribute('data-filter') === 'downloaded');
+          });
+          renderLibraryView();
+        };
+        libraryList.appendChild(likedCard);
+      }
+
+      // Playlists creadas por el usuario
+      if (!playlists.length) {
+        if (libFilter === 'playlists') {
+          libraryList.innerHTML = `<div class="empty-state">Aún no tienes playlists creadas.<br>Toca el botón "+" arriba para crear tu primera playlist.</div>`;
+        }
+        return;
+      }
+
+      playlists.forEach(pl => {
+        const card = document.createElement('div');
+        card.className = 'playlist-item-card';
+        card.innerHTML = `
+          <div class="pl-thumb">🎵</div>
+          <div class="pl-meta">
+            <div class="pl-title">${pl.name}</div>
+            <div class="pl-subtitle">Playlist • ${pl.trackIds.length} canciones</div>
+          </div>
+          <button class="pl-more-btn" title="Opciones">⋮</button>
+        `;
+        card.onclick = (e) => {
+          if (e.target.closest('.pl-more-btn')) return;
+          openPlaylistDetail(pl.id);
+        };
+        card.querySelector('.pl-more-btn').onclick = (e) => {
+          e.stopPropagation();
+          openPlaylistOptionsMenu(pl.id);
+        };
+        libraryList.appendChild(card);
       });
     }
 
@@ -1867,7 +2717,104 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.8';
+    const CURRENT_CLIENT_VERSION = '1.5.9';
+
+    function initPlaylistsUI() {
+      loadPlaylists();
+
+      // Saludo dinámico según la hora del día
+      const hour = new Date().getHours();
+      const greetingEl = document.getElementById('spGreetingText');
+      if (greetingEl) {
+        if (hour >= 6 && hour < 12) greetingEl.textContent = 'Buenos días';
+        else if (hour >= 12 && hour < 20) greetingEl.textContent = 'Buenas tardes';
+        else greetingEl.textContent = 'Buenas noches';
+      }
+
+      // Chips de filtro de biblioteca
+      document.querySelectorAll('.lib-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('.lib-chip').forEach(c => c.classList.remove('active'));
+          chip.classList.add('active');
+          libFilter = chip.getAttribute('data-filter') || 'all';
+          renderLibraryView();
+        });
+      });
+
+      // Abrir modal de crear playlist
+      document.getElementById('btnOpenCreatePlaylist')?.addEventListener('click', openCreatePlaylistModal);
+      document.getElementById('btnCancelCreatePlaylist')?.addEventListener('click', () => {
+        const modal = document.getElementById('modalCreatePlaylist');
+        if (modal) modal.style.display = 'none';
+      });
+      document.getElementById('btnConfirmCreatePlaylist')?.addEventListener('click', handleCreatePlaylistConfirm);
+
+      // Cerrar modal al tocar fondo
+      document.getElementById('modalCreatePlaylist')?.addEventListener('click', (e) => {
+        if (e.target.id === 'modalCreatePlaylist') {
+          e.target.style.display = 'none';
+        }
+      });
+      document.getElementById('modalAddToPlaylist')?.addEventListener('click', (e) => {
+        if (e.target.id === 'modalAddToPlaylist') {
+          e.target.style.display = 'none';
+        }
+      });
+
+      // Atajo para crear nueva playlist desde el modal de agregar
+      document.getElementById('btnNewPlaylistFromAdd')?.addEventListener('click', () => {
+        const addModal = document.getElementById('modalAddToPlaylist');
+        if (addModal) addModal.style.display = 'none';
+        openCreatePlaylistModal();
+      });
+
+      // Botón volver de la vista de playlist
+      document.getElementById('btnBackFromPlaylist')?.addEventListener('click', () => {
+        document.getElementById('viewPlaylistDetail')?.classList.remove('open');
+        activePlaylistId = null;
+        renderLibraryView();
+      });
+
+      // Opciones de playlist (eliminar / renombrar)
+      document.getElementById('btnPlaylistOptions')?.addEventListener('click', () => {
+        if (activePlaylistId) openPlaylistOptionsMenu(activePlaylistId);
+      });
+
+      // Agregar canciones a la playlist (lleva a Buscar)
+      document.getElementById('btnAddSongsToPl')?.addEventListener('click', () => {
+        document.getElementById('viewPlaylistDetail')?.classList.remove('open');
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.nav-tabs-content').forEach(c => c.classList.remove('active'));
+        const searchNav = document.querySelector('.nav-item[data-tab="tabSearch"]');
+        searchNav?.classList.add('active');
+        document.getElementById('tabSearch')?.classList.add('active');
+        document.getElementById('searchInput')?.focus();
+        showToast('Busca cualquier canción y toca "⋮" para agregarla');
+      });
+
+      // Reproducir toda la playlist con el botón flotante verde
+      document.getElementById('btnPlayAllPlaylist')?.addEventListener('click', () => {
+        const pl = playlists.find(p => p.id === activePlaylistId);
+        if (!pl || !pl.trackIds.length) {
+          showToast('La playlist aún no tiene canciones');
+          return;
+        }
+        const plTracks = pl.trackIds.map(id => trackCatalog[id] || savedTracks.find(t => t.id === id)).filter(Boolean);
+        if (plTracks.length) {
+          currentQueue = plTracks;
+          playTrackByIndex(0);
+          showToast(`▶ Reproduciendo playlist "${pl.name}"`);
+        }
+      });
+
+      // Botón en el reproductor de pantalla completa para agregar la canción actual a una playlist
+      document.getElementById('mpAddCurrentToPlaylist')?.addEventListener('click', () => {
+        const current = currentQueue[currentIndex];
+        if (current) {
+          openAddToPlaylistModal(current);
+        }
+      });
+    }
 
     function initOtaEngine() {
       const headerVersion = document.getElementById('otaHeaderVersion');
@@ -1930,6 +2877,7 @@
 
     (async function init() {
       await initDb();
+      initPlaylistsUI();
       initStorageManager();
       await renderLibraryView();
       loadFeaturedHome();

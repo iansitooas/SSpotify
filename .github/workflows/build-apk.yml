@@ -65,8 +65,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main')
         with:
-          tag_name: v1.5.8
-          name: "SSpotify Mobile v1.5.8 (Android APK Oficial)"
+          tag_name: v1.5.9
+          name: "SSpotify Mobile v1.5.9 (Android APK Oficial)"
           draft: false
           prerelease: false
           body: |
@@ -80,10 +80,12 @@ jobs:
             2. Cuando termine la descarga, abre el archivo en tu celular y selecciona **Instalar**.
             3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas sin volver a instalar nada.
 
-            ### ✨ Novedades v1.5.7:
-            - **Autenticación Oficial y Verificación Segura de Google Drive:** Se eliminó el campo manual de correo para que nadie pueda acceder o suplantar el Google Drive de otra persona. Ahora la vinculación exige iniciar sesión directamente en Google con contraseña y permisos oficiales.
-            - **Selector de Almacenamiento Celular / Drive:** Alterna entre memoria interna del celular o tu propia nube de Google Drive.
-            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones se sincronizan automáticamente sin volver a instalar el APK.
+            ### ✨ Novedades v1.5.9:
+            - **Creación y Gestión de Playlists (Estilo Spotify Original):** Crea tus propias playlists con nombre personalizado, agrega o quita canciones con el menú "⋮", y reprodúcelas con el botón flotante verde oficial de Spotify.
+            - **Tu Biblioteca renovada:** Filtros de "Playlists" y "Descargas", carátula especial para "Canciones que te gustan", y vista completa de detalle de playlist con carátula y contador de canciones.
+            - **Saludo Spotify en Inicio:** "Buenos días / Buenas tardes / Buenas noches" según la hora.
+            - **Botón "+" en el reproductor de pantalla completa:** Agrega la canción que estás escuchando a cualquier playlist al instante.
+            - **Selector Seguro de Google Drive / Celular:** Verificado con OAuth 2.0 oficial.
             - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
             - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
           files: dist-apk/SSpotify.apk
