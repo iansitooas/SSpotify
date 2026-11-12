@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -45,7 +46,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.16";
+    private static final String DEFAULT_VERSION = "1.5.17";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -651,6 +652,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private final ConcurrentHashMap<String, ResolvedAudio> fullAudioCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> cacheKeyLocks = new ConcurrentHashMap<>();
+    private final java.util.Set<String> activeBackgroundDownloads = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private volatile String lastFullAudioError = "";
     private volatile String cachedVisitorData = "";
 
@@ -918,28 +921,58 @@ public class MainActivity extends AppCompatActivity {
         return resolved;
     }
 
-    private File downloadFullAudioToCacheFile(ResolvedAudio audio, String cacheKey) {
+    private File getCachedFullAudioFile(ResolvedAudio audio, String cacheKey) {
         try {
             File dir = new File(getCacheDir(), "fullaudio_cache");
-            if (!dir.exists()) dir.mkdirs();
-
-            // Limpiar caché viejo (> 30 minutos)
-            File[] existing = dir.listFiles();
-            if (existing != null) {
-                long cutoff = System.currentTimeMillis() - 30 * 60 * 1000L;
-                for (File f : existing) {
-                    if (f.lastModified() < cutoff) f.delete();
-                }
-            }
-
             String safeName = Integer.toHexString(cacheKey.hashCode()) + ".m4a";
             File outFile = new File(dir, safeName);
-            if (outFile.exists() && outFile.length() > 50000L && (audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
+            if (outFile.exists() && outFile.length() > 50000L && (audio == null || audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
                 return outFile;
             }
+        } catch (Exception ignored) {}
+        return null;
+    }
 
-            File tmpFile = new File(dir, safeName + ".tmp");
-            if (tmpFile.exists()) tmpFile.delete();
+    private void triggerBackgroundFullAudioCache(final ResolvedAudio audio, final String cacheKey) {
+        if (audio == null || cacheKey == null) return;
+        if (getCachedFullAudioFile(audio, cacheKey) != null) return;
+        if (!activeBackgroundDownloads.add(cacheKey)) return;
+        Thread t = new Thread(() -> {
+            try {
+                downloadFullAudioToCacheFile(audio, cacheKey);
+            } catch (Exception ignored) {
+            } finally {
+                activeBackgroundDownloads.remove(cacheKey);
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private File downloadFullAudioToCacheFile(ResolvedAudio audio, String cacheKey) {
+        Object lock = cacheKeyLocks.computeIfAbsent(cacheKey, k -> new Object());
+        synchronized (lock) {
+            try {
+                File dir = new File(getCacheDir(), "fullaudio_cache");
+                if (!dir.exists()) dir.mkdirs();
+
+                // Limpiar caché viejo (> 30 minutos)
+                File[] existing = dir.listFiles();
+                if (existing != null) {
+                    long cutoff = System.currentTimeMillis() - 30 * 60 * 1000L;
+                    for (File f : existing) {
+                        if (!f.getName().endsWith(".tmp") && f.lastModified() < cutoff) f.delete();
+                    }
+                }
+
+                String safeName = Integer.toHexString(cacheKey.hashCode()) + ".m4a";
+                File outFile = new File(dir, safeName);
+                if (outFile.exists() && outFile.length() > 50000L && (audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
+                    return outFile;
+                }
+
+                File tmpFile = new File(dir, safeName + ".tmp");
+                if (tmpFile.exists()) tmpFile.delete();
 
             FileOutputStream fos = new FileOutputStream(tmpFile);
             byte[] buf = new byte[32768];
@@ -1021,25 +1054,92 @@ public class MainActivity extends AppCompatActivity {
                 conn.disconnect();
             }
 
-            fos.flush();
-            fos.close();
-            if (totalDownloaded < 50000L) {
-                lastFullAudioError = "Archivo muy corto (" + totalDownloaded + " bytes)";
-                tmpFile.delete();
+                fos.flush();
+                fos.close();
+                if (totalDownloaded < 50000L) {
+                    lastFullAudioError = "Archivo muy corto (" + totalDownloaded + " bytes)";
+                    tmpFile.delete();
+                    return null;
+                }
+                if (outFile.exists()) outFile.delete();
+                if (tmpFile.renameTo(outFile)) return outFile;
+                return tmpFile;
+            } catch (Exception e) {
+                lastFullAudioError = "Cache err: " + e.getMessage();
                 return null;
             }
-            if (outFile.exists()) outFile.delete();
-            if (tmpFile.renameTo(outFile)) return outFile;
-            return tmpFile;
-        } catch (Exception e) {
-            lastFullAudioError = "Cache err: " + e.getMessage();
-            return null;
         }
+    }
+
+    private WebResourceResponse serveLocalRangeResponse(File file, String mimeType, String rangeHeader, Map<String, String> baseHeaders) throws IOException {
+        Map<String, String> headers = new HashMap<>(baseHeaders);
+        long fileLen = file.length();
+        String mime = (mimeType != null && !mimeType.trim().isEmpty()) ? mimeType.split(";")[0].trim() : "audio/mp4";
+
+        if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
+            headers.put("Accept-Ranges", "bytes");
+            headers.put("Content-Length", String.valueOf(fileLen));
+            return new WebResourceResponse(mime, null, 200, "OK", headers, new FileInputStream(file));
+        }
+
+        String spec = rangeHeader.substring(6).split(",")[0].trim();
+        long start;
+        long end;
+        if (spec.startsWith("-")) {
+            long suffix = Long.parseLong(spec.substring(1));
+            start = Math.max(0L, fileLen - suffix);
+            end = fileLen - 1L;
+        } else {
+            String[] parts = spec.split("-", 2);
+            start = parts[0].isEmpty() ? 0L : Long.parseLong(parts[0]);
+            long reqEnd = (parts.length > 1 && !parts[1].isEmpty()) ? Long.parseLong(parts[1]) : (fileLen - 1L);
+            end = Math.min(fileLen - 1L, reqEnd);
+        }
+
+        if (start < 0L || start >= fileLen || end < start) {
+            headers.put("Content-Range", "bytes */" + fileLen);
+            return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", headers, new ByteArrayInputStream(new byte[0]));
+        }
+
+        final long contentLen = (end - start) + 1L;
+        final RandomAccessFile raf = new RandomAccessFile(file, "r");
+        raf.seek(start);
+        InputStream boundedStream = new InputStream() {
+            private long remaining = contentLen;
+
+            @Override
+            public int read() throws IOException {
+                if (remaining <= 0L) return -1;
+                int b = raf.read();
+                if (b != -1) remaining--;
+                return b;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                if (remaining <= 0L) return -1;
+                int toRead = (int) Math.min(len, remaining);
+                int n = raf.read(b, off, toRead);
+                if (n > 0) remaining -= n;
+                return n;
+            }
+
+            @Override
+            public void close() throws IOException {
+                raf.close();
+            }
+        };
+
+        headers.put("Accept-Ranges", "bytes");
+        headers.put("Content-Range", "bytes " + start + "-" + end + "/" + fileLen);
+        headers.put("Content-Length", String.valueOf(contentLen));
+        return new WebResourceResponse(mime, null, 206, "Partial Content", headers, boundedStream);
     }
 
     private WebResourceResponse handleFullAudioRequest(Uri uri, Map<String, String> reqHeaders) {
         String videoId = uri.getQueryParameter("v");
         String query = uri.getQueryParameter("q");
+        String cacheKey = (videoId != null && !videoId.isEmpty()) ? ("v:" + videoId) : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
         ResolvedAudio audio = resolveOrGetCachedAudio(videoId, query);
 
         Map<String, String> headers = new HashMap<>();
@@ -1051,6 +1151,7 @@ public class MainActivity extends AppCompatActivity {
             return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
         }
 
+        String mime = (audio.mimeType != null && !audio.mimeType.trim().isEmpty()) ? audio.mimeType.split(";")[0].trim() : "audio/mp4";
         String rangeHeader = null;
         if (reqHeaders != null) {
             for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
@@ -1062,50 +1163,86 @@ public class MainActivity extends AppCompatActivity {
         }
 
         try {
+            // 1. Si la canción ya está en caché local de disco, responder instantáneamente con RandomAccessFile (cero microcortes al skipear)
+            File cachedFile = getCachedFullAudioFile(audio, cacheKey);
+            if (cachedFile != null && cachedFile.exists()) {
+                return serveLocalRangeResponse(cachedFile, mime, rangeHeader, headers);
+            }
+
             if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-                String spec = rangeHeader.substring(6).trim();
+                // Pre-descargar en segundo plano mientras reproduce para que próximos saltos de tiempo lean 100% desde disco local
+                triggerBackgroundFullAudioCache(audio, cacheKey);
+
+                String spec = rangeHeader.substring(6).split(",")[0].trim();
                 String[] parts = spec.split("-", 2);
                 long start = parts[0].isEmpty() ? 0L : Long.parseLong(parts[0]);
                 long reqEnd = (parts.length > 1 && !parts[1].isEmpty()) ? Long.parseLong(parts[1]) : -1L;
 
-                long end = reqEnd;
-                if (audio.contentLength > 0L) {
-                    long maxWindowEnd = Math.min(audio.contentLength - 1L, start + 1048576L - 1L);
-                    end = (reqEnd >= start && reqEnd < audio.contentLength) ? Math.min(reqEnd, maxWindowEnd) : maxWindowEnd;
+                if (audio.contentLength > 0L && start >= audio.contentLength) {
+                    headers.put("Content-Range", "bytes */" + audio.contentLength);
+                    return new WebResourceResponse("text/plain", "UTF-8", 416, "Range Not Satisfiable", headers, new ByteArrayInputStream(new byte[0]));
                 }
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", audio.userAgent);
-                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                conn.setRequestProperty("Range", end >= start ? ("bytes=" + start + "-" + end) : ("bytes=" + start + "-"));
-                conn.setConnectTimeout(12000);
-                conn.setReadTimeout(12000);
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    if (attempt == 1) {
+                        fullAudioCache.remove(cacheKey);
+                        ResolvedAudio refreshed = resolveOrGetCachedAudio(videoId, query);
+                        if (refreshed == null) break;
+                        audio = refreshed;
+                        mime = (audio.mimeType != null && !audio.mimeType.trim().isEmpty()) ? audio.mimeType.split(";")[0].trim() : "audio/mp4";
+                    }
 
-                int code = conn.getResponseCode();
-                if (code >= 400) {
-                    lastFullAudioError = "Stream range HTTP " + code;
-                    headers.put("X-SSpotify-Error", lastFullAudioError);
-                    return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream("Upstream failed".getBytes(StandardCharsets.UTF_8)));
+                    long end = reqEnd;
+                    if (audio.contentLength > 0L) {
+                        long maxWindowEnd = Math.min(audio.contentLength - 1L, start + 1048576L - 1L);
+                        end = (reqEnd >= start && reqEnd < audio.contentLength) ? Math.min(reqEnd, maxWindowEnd) : maxWindowEnd;
+                    }
+
+                    HttpURLConnection conn = null;
+                    try {
+                        conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setRequestProperty("User-Agent", audio.userAgent);
+                        if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                        conn.setRequestProperty("Range", end >= start ? ("bytes=" + start + "-" + end) : ("bytes=" + start + "-"));
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(12000);
+
+                        int code = conn.getResponseCode();
+                        if (code >= 400) {
+                            lastFullAudioError = "Stream range HTTP " + code;
+                            try { conn.disconnect(); } catch (Exception ignored) {}
+                            continue;
+                        }
+                        Map<String, String> rangeHeaders = new HashMap<>(headers);
+                        String contentRange = conn.getHeaderField("Content-Range");
+                        if (contentRange != null) rangeHeaders.put("Content-Range", contentRange);
+                        String cl = conn.getHeaderField("Content-Length");
+                        if (cl != null) rangeHeaders.put("Content-Length", cl);
+                        rangeHeaders.put("Accept-Ranges", "bytes");
+                        return new WebResourceResponse(mime, null, code, code == 206 ? "Partial Content" : "OK", rangeHeaders, conn.getInputStream());
+                    } catch (Exception ioEx) {
+                        lastFullAudioError = "Range err: " + ioEx.getMessage();
+                        if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
                 }
-                String contentRange = conn.getHeaderField("Content-Range");
-                if (contentRange != null) headers.put("Content-Range", contentRange);
-                String cl = conn.getHeaderField("Content-Length");
-                if (cl != null) headers.put("Content-Length", cl);
-                headers.put("Accept-Ranges", "bytes");
-                return new WebResourceResponse(audio.mimeType, null, code, code == 206 ? "Partial Content" : "OK", headers, conn.getInputStream());
+
+                // Último fallback: descargar a disco local y servir rango directo si upstream rechazó streaming parcial
+                File fallbackFile = downloadFullAudioToCacheFile(audio, cacheKey);
+                if (fallbackFile != null && fallbackFile.exists()) {
+                    return serveLocalRangeResponse(fallbackFile, mime, rangeHeader, headers);
+                }
+                headers.put("X-SSpotify-Error", lastFullAudioError);
+                return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
             }
 
             // Descarga completa verificada a disco antes de entregar el stream a WebView fetch()
-            String cacheKey = (videoId != null && !videoId.isEmpty()) ? ("v:" + videoId) : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
             File fullFile = downloadFullAudioToCacheFile(audio, cacheKey);
             if (fullFile == null || !fullFile.exists()) {
                 if (!lastFullAudioError.isEmpty()) headers.put("X-SSpotify-Error", lastFullAudioError);
                 return new WebResourceResponse("text/plain", "UTF-8", 502, "Download Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
             }
-            headers.put("Accept-Ranges", "bytes");
-            headers.put("Content-Length", String.valueOf(fullFile.length()));
-            return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, new FileInputStream(fullFile));
+            return serveLocalRangeResponse(fullFile, mime, null, headers);
         } catch (Exception e) {
             lastFullAudioError = "Exception: " + e.getMessage();
             headers.put("X-SSpotify-Error", lastFullAudioError);

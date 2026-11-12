@@ -991,6 +991,7 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     audio.currentTime = jamPendingSeekSec;
     jamPendingSeekSec = 0;
   }
+  pcStreamRecoveryCount = 0;
   audio.play().then(
     () => {
       consecutivePlayFailures = 0;
@@ -1007,8 +1008,37 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
   }
 }
 
-audio.addEventListener('error', () => {
+let pcStreamRecoveryCount = 0;
+let pcPendingRecoverySeekSec = null;
+
+audio.addEventListener('loadedmetadata', () => {
+  if (pcPendingRecoverySeekSec !== null && isFinite(audio.duration) && audio.duration > 0) {
+    const t = Math.max(0, Math.min(pcPendingRecoverySeekSec, Math.max(0, audio.duration - 0.15)));
+    pcPendingRecoverySeekSec = null;
+    try { audio.currentTime = t; } catch {}
+  }
+});
+
+audio.addEventListener('error', async () => {
   if (!audio.src || audio.src === window.location.href) return;
+  const track = playbackQueue[currentQueueIndex];
+  const isRemoteStream = track && ((track.storageMode === 'drive' || track.isRecommended) && !track.filePath);
+  if (isRemoteStream && pcStreamRecoveryCount < 1 && navigator.onLine) {
+    pcStreamRecoveryCount++;
+    const resumeAt = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const tokenAtErr = playRequestToken;
+    try {
+      const fresh = await window.soundVault.resolveDriveStreamUrl(track, { forceRefresh: true });
+      if (tokenAtErr !== playRequestToken) return;
+      if (fresh?.ok && (fresh.localFilePath || fresh.streamUrl)) {
+        pcPendingRecoverySeekSec = resumeAt;
+        audio.src = fresh.localFilePath ? toFileUrl(fresh.localFilePath) : fresh.streamUrl;
+        audio.playbackRate = parseFloat(playbackSpeedSelect.value || '1');
+        audio.play().catch(() => {});
+        return;
+      }
+    } catch {}
+  }
   skipAfterFailure('⚠️ No se pudo cargar la canción, pasando a la siguiente...');
 });
 
@@ -1262,7 +1292,11 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+let isUserSeeking = false;
+let resumeAudioAfterSeek = false;
+
 audio.addEventListener('ended', () => {
+  if (isUserSeeking) return;
   if (repeatMode === 'one') {
     audio.currentTime = 0;
     audio.play();
@@ -1271,8 +1305,17 @@ audio.addEventListener('ended', () => {
   }
 });
 
+audio.addEventListener('seeked', () => {
+  isUserSeeking = false;
+  if (resumeAudioAfterSeek && audio.paused && audio.src) {
+    resumeAudioAfterSeek = false;
+    audio.play().catch(() => {});
+  }
+});
+
 audio.addEventListener('timeupdate', () => {
-  if (!isNaN(audio.duration) && audio.duration > 0) {
+  if (isUserSeeking || audio.seeking) return;
+  if (isFinite(audio.duration) && audio.duration > 0) {
     seekSlider.max = audio.duration;
     seekSlider.value = audio.currentTime;
     const seekPct = (audio.currentTime / audio.duration) * 100;
@@ -1291,16 +1334,33 @@ audio.addEventListener('timeupdate', () => {
   }
 });
 
+const startPcSeek = () => {
+  isUserSeeking = true;
+  resumeAudioAfterSeek = !audio.paused;
+};
+seekSlider.addEventListener('pointerdown', startPcSeek);
+seekSlider.addEventListener('mousedown', startPcSeek);
+seekSlider.addEventListener('pointercancel', () => { isUserSeeking = false; });
+
 seekSlider.addEventListener('change', () => {
-  audio.currentTime = parseFloat(seekSlider.value);
+  isUserSeeking = false;
+  if (!isFinite(audio.duration) || audio.duration <= 0) return;
+  const maxSafe = audio.duration > 0.3 ? (audio.duration - 0.15) : audio.duration;
+  const target = Math.max(0, Math.min(parseFloat(seekSlider.value) || 0, maxSafe));
+  try {
+    audio.currentTime = target;
+  } catch {}
   if (activeJamRoom) broadcastJamTrackState('seek');
 });
 
+// Al arrastrar solo actualizamos el tiempo visual; confirmar seek al soltar para no cortar streams remotos
 seekSlider.addEventListener('input', () => {
-  audio.currentTime = parseFloat(seekSlider.value);
-  if (!isNaN(audio.duration) && audio.duration > 0) {
-    const seekPct = (seekSlider.value / audio.duration) * 100;
+  isUserSeeking = true;
+  if (isFinite(audio.duration) && audio.duration > 0) {
+    const val = Math.max(0, Math.min(parseFloat(seekSlider.value) || 0, audio.duration));
+    const seekPct = (val / audio.duration) * 100;
     seekSlider.style.setProperty('--range-progress', `${seekPct.toFixed(1)}%`);
+    currentTimeText.textContent = formatDuration(Math.floor(val));
   }
 });
 

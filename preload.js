@@ -33,7 +33,7 @@ contextBridge.exposeInMainWorld('soundVault', {
   openOrganizedDriveFolder: () => ipcRenderer.invoke('drive:openOrganizedFolder'),
   openDriveAuthHelper: () => ipcRenderer.invoke('drive:openAuthHelper'),
   getStorageStats: () => ipcRenderer.invoke('drive:getStorageStats'),
-  resolveDriveStreamUrl: (track) => ipcRenderer.invoke('drive:resolveStreamUrl', track),
+  resolveDriveStreamUrl: (track, opts) => ipcRenderer.invoke('drive:resolveStreamUrl', track, opts),
   getRecommendations: (data) => ipcRenderer.invoke('recommend:get', data),
   freeLocalSpace: (data) => ipcRenderer.invoke('drive:freeLocalSpace', data),
   syncDualMode: (data) => ipcRenderer.invoke('drive:syncDualMode', data),

@@ -1742,10 +1742,24 @@ function startMobileCompanionServer() {
         const totalSize = stat.size;
         const range = req.headers.range;
 
-        if (range) {
-          const parts = range.replace(/bytes=/, '').split('-');
-          const start = parseInt(parts[0], 10);
-          const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+        if (range && range.startsWith('bytes=')) {
+          const spec = range.replace(/bytes=/, '').split(',')[0].trim();
+          let start = 0;
+          let end = totalSize - 1;
+          if (spec.startsWith('-')) {
+            const suffix = parseInt(spec.slice(1), 10) || 0;
+            start = Math.max(0, totalSize - suffix);
+          } else {
+            const parts = spec.split('-');
+            start = parseInt(parts[0], 10);
+            end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+          }
+          if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= totalSize || end < start) {
+            res.writeHead(416, { 'Content-Range': `bytes */${totalSize}` });
+            res.end();
+            return;
+          }
+          end = Math.min(end, totalSize - 1);
           const chunkSize = end - start + 1;
           const fileStream = fs.createReadStream(trk.filePath, { start, end });
           res.writeHead(206, {
@@ -1754,14 +1768,19 @@ function startMobileCompanionServer() {
             'Content-Length': chunkSize,
             'Content-Type': 'audio/mpeg'
           });
+          fileStream.on('error', () => { try { res.end(); } catch {} });
+          res.on('close', () => { try { fileStream.destroy(); } catch {} });
           fileStream.pipe(res);
         } else {
+          const fileStream = fs.createReadStream(trk.filePath);
           res.writeHead(200, {
             'Content-Length': totalSize,
             'Content-Type': 'audio/mpeg',
             'Accept-Ranges': 'bytes'
           });
-          fs.createReadStream(trk.filePath).pipe(res);
+          fileStream.on('error', () => { try { res.end(); } catch {} });
+          res.on('close', () => { try { fileStream.destroy(); } catch {} });
+          fileStream.pipe(res);
         }
         return;
       }
@@ -2677,7 +2696,7 @@ ipcMain.handle('drive:getStorageStats', async () => {
   };
 });
 
-ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
+ipcMain.handle('drive:resolveStreamUrl', async (_event, track, opts = {}) => {
   if (!track) return { ok: false, error: 'Canción inválida' };
 
   // Si tiene archivo en carpeta de Google Drive montada localmente, reproducir directo
@@ -2686,6 +2705,9 @@ ipcMain.handle('drive:resolveStreamUrl', async (_event, track) => {
   }
 
   const cacheKey = track.id || `${track.artist}-${track.title}`;
+  if (opts?.forceRefresh) {
+    driveStreamUrlCache.delete(cacheKey);
+  }
   const cached = driveStreamUrlCache.get(cacheKey);
   if (cached && Date.now() - cached.time < 25 * 60 * 1000) {
     return { ok: true, streamUrl: cached.url };
