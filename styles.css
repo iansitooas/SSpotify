@@ -379,12 +379,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 146px 0 24px;
-  gap: 14px;
+  padding: 0 156px 0 20px;
+  gap: 12px;
   flex-shrink: 0;
   background: var(--sp-sidebar-bg);
   border-bottom: 1px solid var(--sp-border);
   -webkit-app-region: drag;
+  box-sizing: border-box;
+  width: 100%;
 }
 
 .sp-topbar button,
@@ -401,7 +403,8 @@ body {
   align-items: center;
   gap: 10px;
   flex: 1;
-  max-width: 620px;
+  max-width: 540px;
+  min-width: 160px;
 }
 
 .sp-home-circle {
@@ -530,6 +533,36 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+/* MODO VENTANA / RESOLUCIONES REDUCIDAS (Evita colisiones con botones de minimizar/cerrar de Windows) */
+@media (max-width: 1320px) {
+  #driveTopBtnLabel,
+  #jamBtnLabel,
+  .mobile-top-btn span,
+  #topProfileName {
+    display: none !important;
+  }
+
+  .drive-top-btn,
+  .jam-top-btn,
+  .mobile-top-btn {
+    padding: 6px 10px !important;
+  }
+
+  .sp-profile-pill {
+    padding: 2px !important;
+    border-radius: 50% !important;
+  }
+}
+
+@media (max-width: 1080px) {
+  #btnImportLocal,
+  #btnOpenFolder {
+    display: none !important;
+  }
 }
 
 /* THEME PICKER POPOVER */
