@@ -2506,7 +2506,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 
 .drive-mode-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
   gap: 12px;
 }
 
@@ -2625,6 +2625,18 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   background: rgba(56, 189, 248, 0.15);
   color: #38bdf8;
   border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.track-storage-badge.is-both {
+  background: rgba(168, 85, 247, 0.18);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.4);
+}
+
+.drive-mode-badge.badge-both {
+  background: rgba(168, 85, 247, 0.2);
+  color: #c084fc;
+  border: 1px solid rgba(168, 85, 247, 0.4);
 }
 
 .track-storage-badge.is-local {

@@ -34,7 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.9";
+    private static final String DEFAULT_VERSION = "1.5.10";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";
     private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
@@ -82,6 +82,33 @@ public class MainActivity extends AppCompatActivity {
         public String getGoogleDriveAccount() {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             return prefs.getString(KEY_DRIVE_EMAIL, "");
+        }
+
+        @JavascriptInterface
+        public String getGoogleDriveToken() {
+            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            return prefs.getString(KEY_DRIVE_TOKEN, "");
+        }
+
+        @JavascriptInterface
+        public String fetchUrl(String urlString) {
+            try {
+                URL url = new URL(urlString);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(12000);
+                BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder response = new StringBuilder();
+                String line;
+                while ((line = in.readLine()) != null) {
+                    response.append(line).append("\n");
+                }
+                in.close();
+                return response.toString();
+            } catch (Exception e) {
+                return "";
+            }
         }
     }
 

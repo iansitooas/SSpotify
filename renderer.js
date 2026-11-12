@@ -460,6 +460,7 @@ function renderTracksTable() {
 
     btnChangeHeroCover.classList.remove('hidden');
     btnShareCurrentPlaylist.classList.remove('hidden');
+    document.getElementById('btnSyncPlaylistBoth')?.classList.remove('hidden');
 
     if (pl && pl.coverPath) {
       heroPlaylistImg.src = toFileUrl(pl.coverPath);
@@ -483,6 +484,7 @@ function renderTracksTable() {
     heroFallbackIcon.classList.remove('hidden');
     btnChangeHeroCover.classList.add('hidden');
     btnShareCurrentPlaylist.classList.add('hidden');
+    document.getElementById('btnSyncPlaylistBoth')?.classList.add('hidden');
     btnDeleteCurrentPlaylist.classList.add('hidden');
   }
 
@@ -586,14 +588,19 @@ function renderTracksTable() {
       .join('');
 
     const isDrive = track.storageMode === 'drive';
+    const isBoth = track.storageMode === 'both';
     const folderLabel = track.driveFolderName || library.settings?.driveSubfolderName || 'SSpotify_Musica';
-    const storageBadge = isDrive
-      ? `<span class="track-storage-badge is-drive" title="Guardada en carpeta '${folderLabel}' de Google Drive (Requiere internet)">☁️ Drive / ${folderLabel}</span>`
-      : `<span class="track-storage-badge is-local" title="Guardada en tu PC (Disponible sin internet)">💾 Local</span>`;
+    const storageBadge = isBoth
+      ? `<span class="track-storage-badge is-both" title="Guardada en tu PC (Offline) y respaldada en Google Drive">🔄 Ambos</span>`
+      : isDrive
+        ? `<span class="track-storage-badge is-drive" title="Guardada en carpeta '${folderLabel}' de Google Drive (Requiere internet)">☁️ Drive / ${folderLabel}</span>`
+        : `<span class="track-storage-badge is-local" title="Guardada en tu PC (Disponible sin internet)">💾 Local</span>`;
 
-    const convertBtnHtml = isDrive && !track.filePath
-      ? `<button class="row-icon-btn btn-make-local" title="Descargar MP3 en tu PC para escuchar sin internet">💾</button>`
-      : `<button class="row-icon-btn btn-move-drive" title="Mover a la carpeta '${folderLabel}' en Google Drive y liberar espacio en tu PC">☁️</button>`;
+    const convertBtnHtml = isBoth
+      ? `<button class="row-icon-btn btn-move-drive" title="Liberar espacio local y dejar solo en Google Drive">☁️</button>`
+      : isDrive && !track.filePath
+        ? `<button class="row-icon-btn btn-make-both" title="Tener en ambos (PC Offline + Google Drive)">🔄</button><button class="row-icon-btn btn-make-local" title="Descargar MP3 solo a tu PC">💾</button>`
+        : `<button class="row-icon-btn btn-make-both" title="Tener en ambos (PC Offline + Google Drive)">🔄</button><button class="row-icon-btn btn-move-drive" title="Mover a Google Drive y liberar espacio en tu PC">☁️</button>`;
 
     row.innerHTML = `
       <div class="track-num">${isPlayingThis ? '▶' : idx + 1}</div>
@@ -716,6 +723,25 @@ tracksListEl.addEventListener('click', async (e) => {
       showToast(
         `☁️ "${track.title}" guardada en carpeta "${res.folderName || 'SSpotify_Musica'}" de Drive (${res.freedMB} MB liberados)`
       );
+    }
+    return;
+  }
+
+  if (e.target.closest('.btn-make-both')) {
+    const account = (library.settings?.driveAccountName || '').trim();
+    if (!account) {
+      showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
+      openDriveSettingsModal(true);
+      return;
+    }
+    showToast(`🔄 Guardando "${track.title}" en Ambos (PC + Google Drive)...`);
+    const res = await window.soundVault.syncDualMode({ trackId: track.id });
+    if (res && res.ok && res.library) {
+      library = res.library;
+      renderAll();
+      showToast(`✅ "${track.title}" guardada en tu PC (Offline) y respaldada en Google Drive`);
+    } else {
+      showToast(res?.error || 'No se pudo sincronizar en ambos');
     }
     return;
   }
@@ -1773,7 +1799,7 @@ function renderAnalyzedItems() {
         ${item.duration ? `<span class="analyzed-duration">${formatDuration(item.duration)}</span>` : ''}
         ${localMatch ? `<button class="quick-single-del-btn" title="Eliminar canción del equipo">🗑️</button>` : ''}
         <button class="quick-single-dl-btn ${localMatch ? 'saved' : ''}">
-          ${localMatch ? '▶ Guardada' : (library.settings?.storageMode === 'drive' ? '☁️ Drive' : '↓ MP3')}
+          ${localMatch ? '▶ Guardada' : (library.settings?.storageMode === 'both' ? '🔄 Ambos' : (library.settings?.storageMode === 'drive' ? '☁️ Drive' : '↓ MP3'))}
         </button>
       </div>
     `;
@@ -1896,6 +1922,8 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
     }
   } else if (res.downloadedCount === 0) {
     showToast('⚠️ No se procesaron canciones');
+  } else if (storageMode === 'both') {
+    showToast(`🔄 ${res.downloadedCount} canción(es) guardadas en tu PC (Offline) y respaldadas en Google Drive`);
   } else if (storageMode === 'drive') {
     showToast(`☁️ ${res.downloadedCount} canción(es) guardadas en Google Drive / Nube (Recuerda que requieren internet)`);
   } else {
@@ -2005,6 +2033,7 @@ const dlDriveWarningBanner = document.getElementById('dlDriveWarningBanner');
 const btnDownloadSelectedText = document.getElementById('btnDownloadSelectedText');
 const cardModeLocal = document.getElementById('cardModeLocal');
 const cardModeDrive = document.getElementById('cardModeDrive');
+const cardModeBoth = document.getElementById('cardModeBoth');
 
 const driveAccountStepBox = document.getElementById('driveAccountStepBox');
 const driveNotConnectedBox = document.getElementById('driveNotConnectedBox');
@@ -2022,15 +2051,21 @@ let pendingModalStorageMode = 'local';
 
 function renderDriveStatusUI() {
   const account = (library.settings?.driveAccountName || '').trim();
-  const mode = library.settings?.storageMode === 'drive' && account ? 'drive' : 'local';
+  const rawMode = library.settings?.storageMode;
+  const mode = (rawMode === 'drive' || rawMode === 'both') && account ? rawMode : 'local';
   const folderName = library.settings?.driveSubfolderName || 'SSpotify_Musica';
 
   if (btnOpenDriveModal) {
-    btnOpenDriveModal.classList.toggle('drive-active', mode === 'drive');
+    btnOpenDriveModal.classList.toggle('drive-active', mode === 'drive' || mode === 'both');
   }
   if (driveTopBtnLabel) {
-    driveTopBtnLabel.textContent =
-      mode === 'drive' ? `☁️ ${account.split('@')[0]}` : '💾 Local';
+    if (mode === 'both') {
+      driveTopBtnLabel.textContent = `🔄 Ambos (${account.split('@')[0]})`;
+    } else if (mode === 'drive') {
+      driveTopBtnLabel.textContent = `☁️ ${account.split('@')[0]}`;
+    } else {
+      driveTopBtnLabel.textContent = '💾 Local';
+    }
   }
   if (dlStorageModeSelect) {
     dlStorageModeSelect.value = mode;
@@ -2039,8 +2074,13 @@ function renderDriveStatusUI() {
     dlDriveWarningBanner.classList.toggle('hidden', mode !== 'drive');
   }
   if (btnDownloadSelectedText) {
-    btnDownloadSelectedText.textContent =
-      mode === 'drive' ? `Guardar en Drive (${folderName})` : 'Descargar seleccionadas';
+    if (mode === 'both') {
+      btnDownloadSelectedText.textContent = `Guardar en Ambos (PC + Drive)`;
+    } else if (mode === 'drive') {
+      btnDownloadSelectedText.textContent = `Guardar en Drive (${folderName})`;
+    } else {
+      btnDownloadSelectedText.textContent = 'Descargar seleccionadas';
+    }
   }
 }
 
@@ -2101,8 +2141,8 @@ async function refreshDriveStatsInModal() {
     }
   } catch {}
   const tracks = library.tracks || [];
-  const driveCount = tracks.filter((t) => t.storageMode === 'drive').length;
-  const localCount = tracks.length - driveCount;
+  const driveCount = tracks.filter((t) => t.storageMode === 'drive' || t.storageMode === 'both').length;
+  const localCount = tracks.filter((t) => t.storageMode !== 'drive').length;
   const statLocalTracks = document.getElementById('statLocalTracks');
   const statDriveTracks = document.getElementById('statDriveTracks');
   if (statLocalTracks) statLocalTracks.textContent = String(localCount);
@@ -2111,15 +2151,16 @@ async function refreshDriveStatsInModal() {
 
 function setModalModeCardSelection(mode) {
   const currentAccount = (library.settings?.driveAccountName || '').trim();
-  if (mode === 'drive' && !currentAccount) {
+  if ((mode === 'drive' || mode === 'both') && !currentAccount) {
     showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive arriba');
     highlightAccountRequiredStep();
     pendingModalStorageMode = 'local';
   } else {
-    pendingModalStorageMode = mode === 'drive' ? 'drive' : 'local';
+    pendingModalStorageMode = ['drive', 'both'].includes(mode) ? mode : 'local';
   }
   cardModeLocal?.classList.toggle('active', pendingModalStorageMode === 'local');
   cardModeDrive?.classList.toggle('active', pendingModalStorageMode === 'drive');
+  cardModeBoth?.classList.toggle('active', pendingModalStorageMode === 'both');
 }
 
 async function openDriveSettingsModal(promptForAccountFirst = false) {
@@ -2130,7 +2171,10 @@ async function openDriveSettingsModal(promptForAccountFirst = false) {
   if (driveFolderInput) driveFolderInput.value = settings.driveFolder || '';
 
   updateModalAccountConnectedState(account);
-  setModalModeCardSelection(settings.storageMode === 'drive' && account ? 'drive' : 'local');
+  const currentMode = (settings.storageMode === 'drive' || settings.storageMode === 'both') && account
+    ? settings.storageMode
+    : 'local';
+  setModalModeCardSelection(currentMode);
   if (promptForAccountFirst && !account) {
     highlightAccountRequiredStep();
   }
@@ -2203,12 +2247,13 @@ document.getElementById('btnDisconnectDriveAccount')?.addEventListener('click', 
 
 cardModeLocal?.addEventListener('click', () => setModalModeCardSelection('local'));
 cardModeDrive?.addEventListener('click', () => setModalModeCardSelection('drive'));
+cardModeBoth?.addEventListener('click', () => setModalModeCardSelection('both'));
 
 // Selector rápido en la barra de descargas: exige primero tener cuenta autenticada
 dlStorageModeSelect?.addEventListener('change', async () => {
-  const wantedMode = dlStorageModeSelect.value === 'drive' ? 'drive' : 'local';
+  const wantedMode = ['drive', 'both'].includes(dlStorageModeSelect.value) ? dlStorageModeSelect.value : 'local';
   const currentAccount = (library.settings?.driveAccountName || '').trim();
-  if (wantedMode === 'drive' && !currentAccount) {
+  if ((wantedMode === 'drive' || wantedMode === 'both') && !currentAccount) {
     dlStorageModeSelect.value = 'local';
     showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
     openDriveSettingsModal(true);
@@ -2216,7 +2261,9 @@ dlStorageModeSelect?.addEventListener('change', async () => {
   }
   library = await saveDriveSettingsSafe({ storageMode: wantedMode });
   renderAll();
-  if (wantedMode === 'drive') {
+  if (wantedMode === 'both') {
+    showToast('🔄 Modo Ambos activado: se guardará en tu PC (Offline) y respaldará en Google Drive');
+  } else if (wantedMode === 'drive') {
     const folder = library.settings?.driveSubfolderName || 'SSpotify_Musica';
     showToast(`☁️ Guardando en carpeta "${folder}" de Google Drive (Requiere internet)`);
   } else {
@@ -2275,9 +2322,35 @@ document.getElementById('btnFreeAllLocalSpace')?.addEventListener('click', async
   } catch {}
 });
 
+document.getElementById('btnSyncPlaylistBoth')?.addEventListener('click', async () => {
+  if (!currentFilterPlaylistId) return;
+  const pl = (library.playlists || []).find((p) => p.id === currentFilterPlaylistId);
+  if (!pl) return;
+  const account = (library.settings?.driveAccountName || '').trim();
+  if (!account) {
+    showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
+    openDriveSettingsModal(true);
+    return;
+  }
+  showToast(`🔄 Sincronizando playlist "${pl.name}" en Ambos (PC + Google Drive)...`);
+  downloadProgressBox.classList.remove('hidden');
+  try {
+    const res = await window.soundVault.syncDualMode({ playlistId: pl.id });
+    if (res && res.ok && res.library) {
+      library = res.library;
+      renderAll();
+      showToast(`✅ "${pl.name}" sincronizada (${res.syncedCount} canciones en PC y Google Drive)`);
+    } else {
+      showToast(res?.error || 'No se pudo sincronizar la playlist');
+    }
+  } catch {
+    showToast('⚠️ Error al sincronizar la playlist');
+  }
+});
+
 document.getElementById('btnSaveDriveSettings')?.addEventListener('click', async () => {
   const email = (library.settings?.driveAccountName || '').trim();
-  if (pendingModalStorageMode === 'drive' && !email) {
+  if ((pendingModalStorageMode === 'drive' || pendingModalStorageMode === 'both') && !email) {
     showToast('⚠️ Primero inicia sesión con tu cuenta de Google Drive');
     highlightAccountRequiredStep();
     return;
@@ -2292,7 +2365,11 @@ document.getElementById('btnSaveDriveSettings')?.addEventListener('click', async
   library = saved;
   modalDrive?.classList.add('hidden');
   renderAll();
-  if (pendingModalStorageMode === 'drive') {
+  if (pendingModalStorageMode === 'both') {
+    showToast(
+      `🔄 Modo Ambos activo (${email}): guarda en PC Offline y respalda en "${subfolder}"`
+    );
+  } else if (pendingModalStorageMode === 'drive') {
     showToast(
       `☁️ Google Drive activo (${email}) • Carpeta organizada: "${subfolder}"`
     );

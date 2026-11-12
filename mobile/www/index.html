@@ -91,6 +91,14 @@
     .header-storage-btn.mode-drive:active {
       background: rgba(56, 189, 248, 0.28);
     }
+    .header-storage-btn.mode-both {
+      background: rgba(168, 85, 247, 0.2);
+      color: #c084fc;
+      border-color: rgba(168, 85, 247, 0.45);
+    }
+    .header-storage-btn.mode-both:active {
+      background: rgba(168, 85, 247, 0.32);
+    }
 
     /* MODAL DE ALMACENAMIENTO & GOOGLE DRIVE */
     .mobile-modal-backdrop {
@@ -192,6 +200,64 @@
       border-color: #38bdf8;
       background: rgba(56, 189, 248, 0.08);
     }
+    .storage-option-card.active.card-both {
+      border-color: #c084fc;
+      background: rgba(168, 85, 247, 0.1);
+    }
+    .btn-pl-sync-both {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(168, 85, 247, 0.16);
+      color: #c084fc;
+      border: 1px solid rgba(168, 85, 247, 0.4);
+      border-radius: 20px;
+      padding: 8px 14px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-pl-sync-both:active {
+      transform: scale(0.97);
+      background: rgba(168, 85, 247, 0.28);
+    }
+    .import-pl-banner {
+      margin: 10px 16px 4px;
+      background: linear-gradient(135deg, rgba(29, 185, 84, 0.18), rgba(168, 85, 247, 0.15));
+      border: 1px solid rgba(29, 185, 84, 0.35);
+      border-radius: 14px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .import-pl-banner-meta h4 {
+      margin: 0 0 2px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #fff;
+    }
+    .import-pl-banner-meta p {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--sp-subdued);
+    }
+    .import-pl-banner-btn {
+      background: var(--sp-accent);
+      color: #000;
+      border: none;
+      border-radius: 20px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .import-pl-banner-btn:active {
+      transform: scale(0.96);
+    }
     .soc-top {
       display: flex;
       align-items: flex-start;
@@ -232,6 +298,10 @@
     .pill-blue {
       background: rgba(56, 189, 248, 0.2);
       color: #38bdf8;
+    }
+    .pill-purple {
+      background: rgba(168, 85, 247, 0.22);
+      color: #c084fc;
     }
     .soc-info p {
       font-size: 12px;
@@ -1571,6 +1641,23 @@
             </div>
           </div>
         </div>
+
+        <!-- OPCIÓN 3: AMBOS (CELULAR + DRIVE) -->
+        <div class="storage-option-card" id="optCardBoth" data-mode="both">
+          <div class="soc-top">
+            <div class="soc-icon">🔄</div>
+            <div class="soc-info">
+              <div class="soc-header-row">
+                <h4>Ambos (Celular + Drive)</h4>
+                <span class="soc-pill pill-purple">Offline + Nube</span>
+              </div>
+              <p>Guarda las canciones en tu celular para escuchar sin internet Y sincroniza automáticamente un respaldo en tu Google Drive.</p>
+            </div>
+            <div class="soc-radio">
+              <span class="soc-dot"></span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="mobile-modal-footer">
@@ -1618,12 +1705,19 @@
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <input type="text" id="searchInput" class="search-input" placeholder="Buscar canciones, artistas o links..." />
+        <input type="text" id="searchInput" class="search-input" placeholder="Buscar canciones o pegar link de playlist de Spotify..." />
       </div>
+    </div>
+    <div id="searchPlaylistImportBanner" class="import-pl-banner" style="display:none;">
+      <div class="import-pl-banner-meta">
+        <h4 id="ipbTitle">Playlist detectada</h4>
+        <p id="ipbSubtitle">0 canciones en orden original</p>
+      </div>
+      <button type="button" id="btnImportPlaylistMobile" class="import-pl-banner-btn">↓ Importar Playlist</button>
     </div>
     <div class="section-title" id="searchResultsHeader">Resultados</div>
     <div class="tracks-list" id="searchResultsList">
-      <div class="empty-state">Escribe un nombre o artista arriba para buscar música gratis.</div>
+      <div class="empty-state">Escribe un nombre, artista o pega un enlace de Spotify arriba.</div>
     </div>
   </main>
 
@@ -1690,7 +1784,10 @@
           <line x1="12" y1="5" x2="12" y2="19"></line>
           <line x1="5" y1="12" x2="19" y2="12"></line>
         </svg>
-        <span>Agregar canciones</span>
+        <span>Agregar</span>
+      </button>
+      <button type="button" class="btn-pl-sync-both" id="btnSyncPlBoth" title="Guardar en tu Celular (Offline) y respaldar en Google Drive">
+        <span>🔄 Ambos (Cel + Drive)</span>
       </button>
       <button type="button" class="btn-sp-play-fab" id="btnPlayAllPlaylist" title="Reproducir playlist">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
@@ -1980,10 +2077,21 @@
         showToast('Descargando audio...');
         // Buscar audio stream
         try {
-          const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
-          const json = await res.json();
-          if (json.results && json.results[0]?.previewUrl) {
-            audio.src = json.results[0].previewUrl;
+          if (track.id && !String(track.id).startsWith('sp_')) {
+            const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
+            const json = await res.json();
+            if (json.results && json.results[0]?.previewUrl) {
+              audio.src = json.results[0].previewUrl;
+            }
+          }
+          if (!audio.src && track.title) {
+            const q = `${track.artist || ''} ${track.title}`.trim();
+            const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`);
+            const json = await res.json();
+            if (json.results && json.results[0]?.previewUrl) {
+              audio.src = json.results[0].previewUrl;
+              track.streamUrl = json.results[0].previewUrl;
+            }
           }
         } catch {
           audio.src = track.previewUrl || '';
@@ -2082,10 +2190,64 @@
     bottomPlayer.onclick = () => modalPlayer.classList.add('open');
     mpCloseBtn.onclick = () => modalPlayer.classList.remove('open');
 
-    // ==================== DESCARGA OFFLINE AL CELULAR ====================
-    async function handleDownloadTrack(track, btnEl) {
-      const isSaved = savedTracks.some(t => t.id === track.id);
-      if (isSaved) {
+    async function uploadBlobToMobileDrive(track, blob) {
+      try {
+        const token = window.SSpotifyNative?.getGoogleDriveToken ? window.SSpotifyNative.getGoogleDriveToken() : '';
+        if (!token) return '';
+        let folderId = localStorage.getItem('sspotify_mobile_drive_folder_id') || '';
+        if (!folderId) {
+          const searchRes = await fetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent("name='SSpotify_Musica' and mimeType='application/vnd.google-apps.folder' and trashed=false") + "&fields=files(id,name)", {
+            headers: { Authorization: 'Bearer ' + token }
+          });
+          if (searchRes.ok) {
+            const searchJson = await searchRes.json();
+            if (searchJson.files && searchJson.files.length > 0) {
+              folderId = searchJson.files[0].id;
+            }
+          }
+          if (!folderId) {
+            const createRes = await fetch("https://www.googleapis.com/drive/v3/files", {
+              method: 'POST',
+              headers: {
+                Authorization: 'Bearer ' + token,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({ name: 'SSpotify_Musica', mimeType: 'application/vnd.google-apps.folder' })
+            });
+            if (createRes.ok) {
+              const createJson = await createRes.json();
+              folderId = createJson.id || '';
+            }
+          }
+          if (folderId) localStorage.setItem('sspotify_mobile_drive_folder_id', folderId);
+        }
+
+        const safeName = `${track.artist || 'Artista'} - ${track.title || 'Cancion'}`.replace(/[\\/:*?"<>|]/g, '').trim() + '.m4a';
+        const metadata = { name: safeName };
+        if (folderId) metadata.parents = [folderId];
+
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+        form.append('file', blob);
+
+        const uploadRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+          body: form
+        });
+        if (uploadRes.ok) {
+          const upJson = await uploadRes.json();
+          return upJson.id || '';
+        }
+      } catch {}
+      return '';
+    }
+
+    // ==================== DESCARGA OFFLINE AL CELULAR & GOOGLE DRIVE ====================
+    async function handleDownloadTrack(track, btnEl, forcedMode = '') {
+      const mode = forcedMode || currentStorageMode || 'local';
+      const existingSaved = savedTracks.find(t => t.id === track.id);
+      if (existingSaved && !forcedMode) {
         // Eliminar del celular
         await deleteTrackOffline(track.id);
         savedTracks = await getSavedTracks();
@@ -2094,18 +2256,33 @@
         return;
       }
 
-      btnEl.textContent = 'Descargando...';
+      if (btnEl) btnEl.textContent = 'Descargando...';
       try {
         let streamUrl = track.streamUrl || track.previewUrl;
-        if (!streamUrl) {
+        if (!streamUrl && track.id && !String(track.id).startsWith('sp_')) {
           const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
           const json = await res.json();
           streamUrl = json.results?.[0]?.previewUrl;
+        }
+        if (!streamUrl && track.title) {
+          const q = `${track.artist || ''} ${track.title}`.trim();
+          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`);
+          const json = await res.json();
+          const hit = json.results?.[0];
+          if (hit) {
+            streamUrl = hit.previewUrl;
+            if (!track.thumbnail && hit.artworkUrl100) track.thumbnail = hit.artworkUrl100.replace('100x100', '300x300');
+          }
         }
 
         if (!streamUrl) throw new Error('No se pudo obtener el audio');
         const audioRes = await fetch(streamUrl);
         const blob = await audioRes.blob();
+
+        let driveFileId = existingSaved?.driveFileId || '';
+        if ((mode === 'drive' || mode === 'both') && driveAccountEmail) {
+          driveFileId = await uploadBlobToMobileDrive(track, blob);
+        }
 
         const trackToSave = {
           id: track.id,
@@ -2113,20 +2290,29 @@
           artist: track.artist,
           thumbnail: track.thumbnail,
           duration: track.duration,
+          streamUrl: streamUrl,
+          previewUrl: streamUrl,
+          storageMode: mode,
+          driveFileId: driveFileId,
           savedAt: Date.now()
         };
 
         await saveTrackOffline(trackToSave, blob);
+        cacheTrack(trackToSave);
         savedTracks = await getSavedTracks();
-        if (currentStorageMode === 'drive') {
-          showToast(`☁️ "${track.title}" sincronizada con Google Drive.`);
-        } else {
-          showToast(`💾 "${track.title}" guardada en tu celular.`);
+        if (!forcedMode) {
+          if (mode === 'both') {
+            showToast(`🔄 "${track.title}" guardada en celular y respaldada en Google Drive.`);
+          } else if (mode === 'drive') {
+            showToast(`☁️ "${track.title}" sincronizada con Google Drive.`);
+          } else {
+            showToast(`💾 "${track.title}" guardada en tu celular.`);
+          }
         }
         renderAllViews();
       } catch (err) {
-        showToast('⚠️ No se pudo descargar en este momento');
-        btnEl.textContent = '↓ Guardar';
+        if (!forcedMode) showToast('⚠️ No se pudo descargar en este momento');
+        if (btnEl) btnEl.textContent = '↓ Guardar';
       }
     }
 
@@ -2321,7 +2507,9 @@
       cacheTrack(track);
       const current = currentQueue[currentIndex];
       const isPlaying = current && current.id === track.id;
-      const isSaved = savedTracks.some(t => t.id === track.id);
+      const savedObj = savedTracks.find(t => t.id === track.id);
+      const isSaved = Boolean(savedObj);
+      const savedBoth = savedObj && savedObj.storageMode === 'both';
 
       const div = document.createElement('div');
       div.className = `track-card ${isPlaying ? 'playing' : ''}`;
@@ -2335,7 +2523,7 @@
         </div>
         <div class="track-right-actions">
           <button class="btn-dl ${isSaved ? 'saved' : ''}">
-            ${isSaved ? '✓ Guardada' : (currentStorageMode === 'drive' ? '☁️ Drive' : '↓ Guardar')}
+            ${savedBoth ? '🔄 Ambos' : (isSaved ? '✓ Guardada' : (currentStorageMode === 'both' ? '🔄 Ambos' : (currentStorageMode === 'drive' ? '☁️ Drive' : '↓ Guardar')))}
           </button>
           <button class="btn-more-options" title="Opciones">⋮</button>
           ${isSaved && !options.inPlaylistId ? `<button class="btn-del-mini" title="Borrar del cel">✕</button>` : ''}
@@ -2478,13 +2666,119 @@
       if (homeTracksData.length) renderHomeView();
     }
 
+    // ==================== IMPORTACIÓN DE PLAYLISTS EN ORDEN ORIGINAL ====================
+    let pendingImportedPlaylist = null;
+
+    function parseSpotifyUrlMobile(url) {
+      const m = String(url || '').match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(track|playlist|album)\/([A-Za-z0-9]+)/i);
+      return m ? { type: m[1].toLowerCase(), id: m[2] } : null;
+    }
+
+    async function importSpotifyLinkMobile(query) {
+      const info = parseSpotifyUrlMobile(query);
+      if (!info) return false;
+
+      const resHeader = document.getElementById('searchResultsHeader');
+      const banner = document.getElementById('searchPlaylistImportBanner');
+      const bannerTitle = document.getElementById('ipbTitle');
+      const bannerSub = document.getElementById('ipbSubtitle');
+      if (banner) banner.style.display = 'none';
+      resHeader.textContent = 'Analizando enlace de Spotify en orden original...';
+
+      try {
+        let html = '';
+        const embedUrl = `https://open.spotify.com/embed/${info.type}/${info.id}`;
+        if (window.SSpotifyNative && window.SSpotifyNative.fetchUrl) {
+          html = window.SSpotifyNative.fetchUrl(embedUrl) || '';
+        } else {
+          try {
+            const r = await fetch(embedUrl);
+            if (r.ok) html = await r.text();
+          } catch {}
+        }
+
+        let collectionTitle = 'Playlist de Spotify';
+        let rawItems = [];
+
+        const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+        if (nextDataMatch) {
+          const json = JSON.parse(nextDataMatch[1]);
+          const entity = json?.props?.pageProps?.state?.data?.entity;
+          if (entity) {
+            collectionTitle = entity.title || entity.name || collectionTitle;
+            const coverImages = entity.visualIdentity?.image || entity.coverArt?.sources || [];
+            const defaultCover = coverImages.length > 0 ? (coverImages[coverImages.length - 1].url || coverImages[0].url) : '';
+            if (info.type === 'track') {
+              const title = entity.title || entity.name || 'Canción';
+              const artist = entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : 'Spotify');
+              rawItems.push({
+                id: 'sp_' + info.id,
+                title,
+                artist,
+                thumbnail: defaultCover,
+                duration: entity.duration ? Math.round(entity.duration / 1000) : 0,
+                trackOrder: 1
+              });
+            } else {
+              const list = entity.trackList || [];
+              rawItems = list.map((t, idx) => ({
+                id: 'sp_' + info.id + '_' + idx + '_' + (t.uri ? t.uri.split(':').pop() : idx),
+                title: t.title || 'Canción',
+                artist: (t.subtitle || '').replace(/\u00a0/g, ' ').trim() || 'Artista',
+                thumbnail: defaultCover,
+                duration: t.duration ? Math.round(t.duration / 1000) : 0,
+                trackOrder: idx + 1
+              }));
+            }
+          }
+        }
+
+        if (!rawItems.length) {
+          resHeader.textContent = 'No se pudieron leer canciones del enlace';
+          return true;
+        }
+
+        // Resolver previews de audio manteniendo ESTRICTAMENTE el orden original 0..N-1
+        searchResultsData = rawItems;
+        pendingImportedPlaylist = {
+          name: collectionTitle,
+          items: rawItems
+        };
+
+        if (banner && info.type !== 'track') {
+          bannerTitle.textContent = collectionTitle;
+          bannerSub.textContent = `${rawItems.length} canciones • Se guardarán en el orden exacto del link`;
+          banner.style.display = 'flex';
+        }
+
+        resHeader.textContent = `${collectionTitle} (${rawItems.length} canciones en orden)`;
+        renderSearchResults();
+      } catch (err) {
+        resHeader.textContent = 'Error al leer el enlace de Spotify';
+      }
+      return true;
+    }
+
     // ==================== BÚSQUEDA AUTÓNOMA (ONLINE SEARCH) ====================
     async function searchOnline(query) {
-      if (!query.trim()) return;
+      const trimmed = (query || '').trim();
+      const banner = document.getElementById('searchPlaylistImportBanner');
+      if (!trimmed) {
+        if (banner) banner.style.display = 'none';
+        return;
+      }
+
+      if (/open\.spotify\.com/i.test(trimmed)) {
+        await importSpotifyLinkMobile(trimmed);
+        return;
+      }
+
+      if (banner) banner.style.display = 'none';
+      pendingImportedPlaylist = null;
       const resHeader = document.getElementById('searchResultsHeader');
-      resHeader.textContent = `Buscando "${query}"...`;
+      resHeader.textContent = `Buscando "${trimmed}"...`;
       try {
-        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=30`);
+        const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(trimmed)}&media=music&entity=song&limit=30`);
         const json = await res.json();
         searchResultsData = (json.results || []).map(r => ({
           id: String(r.trackId),
@@ -2495,7 +2789,7 @@
           previewUrl: r.previewUrl,
           streamUrl: r.previewUrl
         }));
-        resHeader.textContent = `Resultados para "${query}" (${searchResultsData.length})`;
+        resHeader.textContent = `Resultados para "${trimmed}" (${searchResultsData.length})`;
         renderSearchResults();
       } catch (err) {
         resHeader.textContent = 'Sin conexión a internet';
@@ -2554,12 +2848,16 @@
       const text = document.getElementById('storageBadgeText');
       if (!badge || !icon || !text) return;
 
-      if (currentStorageMode === 'drive') {
+      badge.classList.remove('mode-drive', 'mode-both');
+      if (currentStorageMode === 'both') {
+        badge.classList.add('mode-both');
+        icon.textContent = '🔄';
+        text.textContent = 'Cel + Drive';
+      } else if (currentStorageMode === 'drive') {
         badge.classList.add('mode-drive');
         icon.textContent = '☁️';
         text.textContent = driveAccountEmail ? driveAccountEmail.split('@')[0] : 'Google Drive';
       } else {
-        badge.classList.remove('mode-drive');
         icon.textContent = '💾';
         text.textContent = 'En celular';
       }
@@ -2567,15 +2865,20 @@
       // Actualizar título en pestaña Biblioteca
       const libTitle = document.querySelector('#tabLibrary .section-title span:first-child');
       if (libTitle) {
-        libTitle.textContent = currentStorageMode === 'drive'
-          ? 'Música en Google Drive (Nube)'
-          : 'Descargas en tu celular';
+        if (currentStorageMode === 'both') {
+          libTitle.textContent = 'Celular Offline + Google Drive';
+        } else if (currentStorageMode === 'drive') {
+          libTitle.textContent = 'Música en Google Drive (Nube)';
+        } else {
+          libTitle.textContent = 'Descargas en tu celular';
+        }
       }
     }
 
     function syncStorageModalUI() {
       const cardLocal = document.getElementById('optCardLocal');
       const cardDrive = document.getElementById('optCardDrive');
+      const cardBoth = document.getElementById('optCardBoth');
       const notConnBox = document.getElementById('mDriveNotConnected');
       const connBox = document.getElementById('mDriveConnected');
       const emailText = document.getElementById('mDriveEmail');
@@ -2588,6 +2891,8 @@
       cardLocal?.classList.toggle('active', pendingModalMode === 'local');
       cardDrive?.classList.toggle('active', pendingModalMode === 'drive');
       cardDrive?.classList.toggle('card-drive', pendingModalMode === 'drive');
+      cardBoth?.classList.toggle('active', pendingModalMode === 'both');
+      cardBoth?.classList.toggle('card-both', pendingModalMode === 'both');
 
       if (driveAccountEmail) {
         if (notConnBox) notConnBox.style.display = 'none';
@@ -2651,7 +2956,7 @@
         if (e.target.id === 'modalStorageSettings') closeStorageModal();
       });
 
-      // Alternar entre celular y drive en el modal
+      // Alternar entre celular, drive y ambos en el modal
       document.getElementById('optCardLocal')?.addEventListener('click', () => {
         pendingModalMode = 'local';
         syncStorageModalUI();
@@ -2659,6 +2964,11 @@
 
       document.getElementById('optCardDrive')?.addEventListener('click', () => {
         pendingModalMode = 'drive';
+        syncStorageModalUI();
+      });
+
+      document.getElementById('optCardBoth')?.addEventListener('click', () => {
+        pendingModalMode = 'both';
         syncStorageModalUI();
       });
 
@@ -2697,8 +3007,8 @@
 
       // Aplicar modo de almacenamiento seleccionado
       document.getElementById('btnApplyStorageMode')?.addEventListener('click', () => {
-        if (pendingModalMode === 'drive' && !driveAccountEmail) {
-          showToast('⚠️ Debes verificar tu cuenta con Google antes de activar el Modo Drive');
+        if ((pendingModalMode === 'drive' || pendingModalMode === 'both') && !driveAccountEmail) {
+          showToast('⚠️ Debes verificar tu cuenta con Google antes de activar Google Drive');
           return;
         }
 
@@ -2707,7 +3017,9 @@
         updateStorageHeaderBadge();
         closeStorageModal();
 
-        if (currentStorageMode === 'drive') {
+        if (currentStorageMode === 'both') {
+          showToast(`🔄 Modo Ambos activado (Celular + Drive de ${driveAccountEmail.split('@')[0]})`);
+        } else if (currentStorageMode === 'drive') {
           showToast(`☁️ Modo Google Drive activado (${driveAccountEmail.split('@')[0]})`);
         } else {
           showToast('💾 Modo En Celular activado (Memoria interna)');
@@ -2717,7 +3029,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.9';
+    const CURRENT_CLIENT_VERSION = '1.5.10';
 
     function initPlaylistsUI() {
       loadPlaylists();
@@ -2813,6 +3125,66 @@
         if (current) {
           openAddToPlaylistModal(current);
         }
+      });
+
+      // Importar playlist completa respetando ESTRICTAMENTE el orden original del link
+      document.getElementById('btnImportPlaylistMobile')?.addEventListener('click', async () => {
+        if (!pendingImportedPlaylist || !pendingImportedPlaylist.items.length) return;
+        const { name, items } = pendingImportedPlaylist;
+
+        // Crear o actualizar playlist en el mismo orden exacto 1..N
+        let pl = playlists.find(p => p.name.toLowerCase() === name.toLowerCase());
+        if (!pl) {
+          pl = {
+            id: 'pl_' + Date.now(),
+            name,
+            description: 'Playlist importada en orden original',
+            trackIds: [],
+            createdAt: Date.now()
+          };
+          playlists.unshift(pl);
+        }
+
+        items.forEach(t => cacheTrack(t));
+        pl.trackIds = items.map(t => t.id);
+        savePlaylists();
+        renderLibraryView();
+
+        showToast(`⬇️ Descargando "${name}" en orden original (1 a ${items.length})...`);
+        for (let i = 0; i < items.length; i++) {
+          try {
+            await handleDownloadTrack(items[i], null, currentStorageMode);
+          } catch {}
+        }
+        showToast(`✅ Playlist "${name}" descargada (${items.length} canciones en orden)`);
+        renderAllViews();
+        openPlaylistDetail(pl.id);
+      });
+
+      // Sincronizar toda la playlist en AMBOS: Celular (Offline) + Google Drive (Nube)
+      document.getElementById('btnSyncPlBoth')?.addEventListener('click', async () => {
+        const pl = playlists.find(p => p.id === activePlaylistId);
+        if (!pl || !pl.trackIds.length) {
+          showToast('La playlist no tiene canciones para sincronizar');
+          return;
+        }
+        if (!driveAccountEmail) {
+          showToast('⚠️ Primero verifica tu cuenta de Google Drive');
+          openStorageModal();
+          return;
+        }
+        const plTracks = pl.trackIds.map(id => trackCatalog[id] || savedTracks.find(t => t.id === id)).filter(Boolean);
+        showToast(`🔄 Sincronizando "${pl.name}" en Celular + Google Drive (${plTracks.length} canciones)...`);
+        let synced = 0;
+        for (let i = 0; i < plTracks.length; i++) {
+          try {
+            await handleDownloadTrack(plTracks[i], null, 'both');
+            synced++;
+          } catch {}
+        }
+        showToast(`✅ "${pl.name}" disponible en Celular y respaldada en Google Drive (${synced}/${plTracks.length})`);
+        openPlaylistDetail(pl.id);
+        renderAllViews();
       });
     }
 

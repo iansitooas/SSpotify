@@ -291,6 +291,15 @@
               <span>Compartir con amigo</span>
             </button>
 
+            <button class="sp-pill-outline hidden" id="btnSyncPlaylistBoth" title="Tener todas las canciones de esta playlist en tu PC y también en Google Drive">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span>🔄 Ambos (PC + Drive)</span>
+            </button>
+
             <button class="sp-delete-pl-btn hidden" id="btnDeleteCurrentPlaylist">
               Eliminar playlist
             </button>
@@ -359,6 +368,7 @@
                 <select id="dlStorageModeSelect" class="sp-storage-select" title="Elegir dónde guardar las canciones">
                   <option value="local">💾 Descargar en PC (Offline)</option>
                   <option value="drive">☁️ Guardar en Google Drive / Nube (0 MB en PC)</option>
+                  <option value="both">🔄 Ambos (PC Offline + Google Drive)</option>
                 </select>
                 <label class="sp-chk-label">
                   <input type="checkbox" id="chkCreatePlaylist" />
@@ -745,6 +755,18 @@
             <p>Guarda todas las canciones en la carpeta de tu Drive sin ocupar espacio en tu PC.</p>
             <div class="drive-card-stat">
               En tu carpeta Drive: <strong id="statDriveTracks">0</strong> canciones
+            </div>
+          </button>
+
+          <button type="button" class="drive-mode-card" id="cardModeBoth" data-mode="both">
+            <div class="drive-mode-card-top">
+              <span class="drive-mode-emoji">🔄</span>
+              <span class="drive-mode-badge badge-both">Híbrido • Offline + Nube</span>
+            </div>
+            <h4>Ambos (PC + Google Drive)</h4>
+            <p>Guarda las canciones en tu PC para escuchar sin internet Y respalda una copia en tu Google Drive.</p>
+            <div class="drive-card-stat">
+              Disponible en PC y respaldado en Drive
             </div>
           </button>
         </div>
