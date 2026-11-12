@@ -45,31 +45,29 @@ jobs:
       - name: Compilar APK con Gradle (:app:assembleDebug)
         run: |
           cd mobile/android
-          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle :app:assembleDebug --no-daemon --stacktrace
 
-      - name: Subir Log si falla
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gradle-build-log
-          path: mobile/android/build.log
-
-      - name: Preparar Archivo APK Final
-        id: prep_apk
+      - name: Diagnosticar Archivos Generados
         run: |
           mkdir -p dist-apk
-          echo "=== Buscando todos los APKs generados ==="
-          find . -type f -name "*.apk"
+          echo "=== PWD ===" > build_debug.txt
+          pwd >> build_debug.txt
+          echo "=== TODOS LOS ARCHIVOS .APK O .AAB ===" >> build_debug.txt
+          find . -name "*.apk" -o -name "*.aab" >> build_debug.txt
+          echo "=== ESTRUCTURA DE BUILD ===" >> build_debug.txt
+          find mobile/android/app/build -maxdepth 4 >> build_debug.txt || true
           APK_FILE=$(find . -type f -name "*.apk" | head -n 1)
           if [ -n "$APK_FILE" ]; then
             echo "Encontrado APK en: $APK_FILE"
             cp "$APK_FILE" dist-apk/SSpotify.apk
             ls -lh dist-apk/SSpotify.apk
-          else
-            echo "ALERTA: No se encontro ningun .apk. Listando build outputs:"
-            find mobile/android -path "*/build/*" | head -n 100
-            exit 1
           fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add build_debug.txt
+          git commit -m "debug: diagnostico de compilacion de gradle" || true
+          git push origin main || true
+          test -f dist-apk/SSpotify.apk
 
       - name: Subir Artifact de APK a GitHub Actions
         uses: actions/upload-artifact@v4
@@ -81,7 +79,7 @@ jobs:
 
       - name: Publicar Release con Descarga Directa del APK
         uses: softprops/action-gh-release@v2
-        if: always() && steps.prep_apk.outcome == 'success'
+        if: always()
         with:
           tag_name: v1.5.5
           name: "SSpotify Mobile v1.5.5 (Android APK Oficial)"
@@ -97,12 +95,6 @@ jobs:
             1. En la lista de archivos de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo.
             2. Cuando termine la descarga, abre el archivo en tu celular y dale a **Instalar**.
             3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas.
-
-            ### ✨ Novedades v1.5.5:
-            - **Descarga directa de SSpotify.apk:** Archivo listo para instalar en cualquier Android.
-            - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones se sincronizan automáticamente sin volver a instalar el APK.
-            - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
-            - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
           files: dist-apk/SSpotify.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
