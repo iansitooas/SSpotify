@@ -34,7 +34,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.11";
+    private static final String DEFAULT_VERSION = "1.5.12";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";
     private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
@@ -117,8 +117,7 @@ public class MainActivity extends AppCompatActivity {
             return current;
         }
 
-        @JavascriptInterface
-        public String fetchUrl(String urlString) {
+        private String performHttpGet(String urlString, String bearerToken) {
             try {
                 String resolved = resolveRedirectUrl(urlString);
                 URL url = new URL(resolved);
@@ -126,6 +125,12 @@ public class MainActivity extends AppCompatActivity {
                 conn.setInstanceFollowRedirects(true);
                 conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36");
                 conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
+                if (bearerToken != null && !bearerToken.isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                    conn.setRequestProperty("Origin", "https://open.spotify.com");
+                    conn.setRequestProperty("Referer", "https://open.spotify.com/");
+                    conn.setRequestProperty("Accept", "application/json");
+                }
                 conn.setConnectTimeout(12000);
                 conn.setReadTimeout(12000);
                 BufferedReader in = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
@@ -139,6 +144,16 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public String fetchUrl(String urlString) {
+            return performHttpGet(urlString, "");
+        }
+
+        @JavascriptInterface
+        public String fetchUrlWithBearer(String urlString, String bearerToken) {
+            return performHttpGet(urlString, bearerToken);
         }
     }
 

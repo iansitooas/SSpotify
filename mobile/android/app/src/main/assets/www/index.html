@@ -2724,13 +2724,45 @@
       return null;
     }
 
+    function parseDurationTextToSecMobile(txt) {
+      const m = String(txt || '').match(/(\d{1,2}):(\d{2})/);
+      return m ? (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) : 0;
+    }
+
     function parseSpotifyTracksFromJinaMarkdown(mdText, idPrefix) {
-      const titleMatch = mdText.match(/^Title:\s*([^|\r\n]+)/m) || mdText.match(/^#\s+(?!Your Library)([^\r\n]+)/m);
-      const collectionTitle = titleMatch ? titleMatch[1].replace(/\|\s*Spotify.*$/i, '').trim() : 'Playlist de Spotify';
+      const titleMatch = mdText.match(/^Title:\s*([^\r\n]+)/m) || mdText.match(/^#\s+(?!Your Library)([^\r\n]+)/m);
+      const collectionTitle = titleMatch
+        ? titleMatch[1].replace(/\s*[-|]\s*Spotify.*$/i, '').trim()
+        : 'Playlist de Spotify';
 
       const items = [];
       const seenTrackIds = new Set();
-      // Buscar cada canción en su orden exacto: [Titulo](https://open.spotify.com/track/ID) seguido de [Artista](https://open.spotify.com/artist/...)
+
+      // 1. Formato Embed Markdown: "1. ### Titulo \n #### Artista \n 03:20" (hasta 100 canciones)
+      const embedEntryRegex = /^\s*\d+\.\s+###\s+([^\r\n]+)\s*(?:\r?\n)+\s*####\s+([^\r\n]+)(?:(?:\r?\n)+\s*(\d{1,2}:\d{2}))?/gm;
+      let em;
+      while ((em = embedEntryRegex.exec(mdText)) !== null) {
+        const trackTitle = em[1].trim();
+        let artist = em[2].replace(/\u00a0/g, ' ').replace(/^E\s+(?=[A-Z0-9])/i, '').trim() || 'Artista';
+        // Normalizar comas sin espacio ("The Weeknd,Daft Punk" -> "The Weeknd, Daft Punk")
+        artist = artist.replace(/,(?=\S)/g, ', ');
+        const duration = parseDurationTextToSecMobile(em[3]);
+        if (!trackTitle) continue;
+        const dedupKey = `${trackTitle.toLowerCase()}__${artist.toLowerCase()}`;
+        if (seenTrackIds.has(dedupKey)) continue;
+        seenTrackIds.add(dedupKey);
+        items.push({
+          id: 'sp_' + idPrefix + '_' + items.length,
+          title: trackTitle,
+          artist,
+          thumbnail: '',
+          duration,
+          trackOrder: items.length + 1
+        });
+      }
+      if (items.length > 0) return { collectionTitle, items };
+
+      // 2. Formato página pública: [Titulo](https://open.spotify.com/track/ID) seguido de [Artista](https://open.spotify.com/artist/...)
       const trackLinkRegex = /\[([^\]]+)\]\(https:\/\/open\.spotify\.com\/track\/([A-Za-z0-9]+)[^\)]*\)/g;
       let match;
       while ((match = trackLinkRegex.exec(mdText)) !== null) {
@@ -2739,14 +2771,12 @@
         if (!trackTitle || seenTrackIds.has(trackSpId)) continue;
         seenTrackIds.add(trackSpId);
 
-        // Mirar un bloque corto antes (portada) y después (artistas) de este enlace
         const beforeSlice = mdText.slice(Math.max(0, match.index - 220), match.index);
         const afterSlice = mdText.slice(match.index + match[0].length, match.index + match[0].length + 450);
 
         const imgMatches = [...beforeSlice.matchAll(/!\[[^\]]*\]\((https:\/\/i\.scdn\.co\/image\/[^\)]+)\)/g)];
         const thumb = imgMatches.length ? imgMatches[imgMatches.length - 1][1] : '';
 
-        // Recoger artistas que aparecen antes del link del álbum o tiempo
         const beforeAlbum = afterSlice.split(/https:\/\/open\.spotify\.com\/album\//i)[0];
         const artistMatches = [...beforeAlbum.matchAll(/\[([^\]]+)\]\(https:\/\/open\.spotify\.com\/artist\/[^\)]+\)/g)];
         const artistNames = artistMatches.map(a => a[1].trim()).filter(Boolean);
@@ -2762,6 +2792,89 @@
         });
       }
       return { collectionTitle, items };
+    }
+
+    function mapSpotifyPathfinderItem(entry, playlistId, index, defaultCover) {
+      const track = entry?.itemV2?.data;
+      if (!track || track.__typename === 'RestrictedContent' || !track.name) return null;
+      const uriParts = String(track.uri || '').split(':');
+      const spId = uriParts[uriParts.length - 1] || String(index);
+      const artists = (track.artists?.items || [])
+        .map(a => a?.profile?.name || '')
+        .filter(Boolean)
+        .join(', ') || 'Artista';
+      const sources = track.albumOfTrack?.coverArt?.sources || [];
+      const thumb = (sources[2]?.url || sources[0]?.url || defaultCover || '');
+      const durationMs = track.trackDuration?.totalMilliseconds || 0;
+      return {
+        id: 'sp_' + playlistId + '_' + index + '_' + spId,
+        title: track.name,
+        artist: artists,
+        album: track.albumOfTrack?.name || '',
+        thumbnail: thumb,
+        duration: durationMs ? Math.round(durationMs / 1000) : 0,
+        trackOrder: index + 1
+      };
+    }
+
+    async function fetchAllSpotifyPlaylistPathfinderMobile(playlistId, accessToken, defaultCover, onProgress) {
+      if (!accessToken || !window.SSpotifyNative || typeof window.SSpotifyNative.fetchUrlWithBearer !== 'function') {
+        return null;
+      }
+      const ext = JSON.stringify({
+        persistedQuery: {
+          version: 1,
+          sha256Hash: '7982b11e21535cd2594badc40030b745671b61a1fa66766e569d45e6364f3422'
+        }
+      });
+      const collected = [];
+      const limit = 100;
+      let offset = 0;
+      let totalCount = Infinity;
+
+      for (let page = 0; page < 25; page++) {
+        const vars = JSON.stringify({ uri: `spotify:playlist:${playlistId}`, offset, limit });
+        const apiUrl = `https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylistContents&variables=${encodeURIComponent(vars)}&extensions=${encodeURIComponent(ext)}`;
+        let rawJson = '';
+        try {
+          rawJson = window.SSpotifyNative.fetchUrlWithBearer(apiUrl, accessToken) || '';
+        } catch {
+          rawJson = '';
+        }
+        if (!rawJson) break;
+
+        let parsed;
+        try {
+          parsed = JSON.parse(rawJson);
+        } catch {
+          break;
+        }
+        const content = parsed?.data?.playlistV2?.content;
+        const pageItems = content?.items;
+        if (!Array.isArray(pageItems) || pageItems.length === 0) break;
+
+        if (typeof content.totalCount === 'number' && content.totalCount > 0) {
+          totalCount = content.totalCount;
+        }
+
+        for (let i = 0; i < pageItems.length; i++) {
+          const mapped = mapSpotifyPathfinderItem(pageItems[i], playlistId, offset + i, defaultCover);
+          if (mapped) {
+            mapped.trackOrder = collected.length + 1;
+            collected.push(mapped);
+          }
+        }
+
+        if (typeof onProgress === 'function') {
+          onProgress(collected.length, Number.isFinite(totalCount) ? totalCount : collected.length);
+        }
+
+        offset += pageItems.length;
+        if (offset >= totalCount || pageItems.length < limit) break;
+        await new Promise(r => setTimeout(r, 20));
+      }
+
+      return collected.length ? collected : null;
     }
 
     async function importSpotifyLinkMobile(query) {
@@ -2786,8 +2899,11 @@
 
         let collectionTitle = 'Playlist de Spotify';
         let rawItems = [];
+        let embedToken = '';
+        let defaultCover = '';
+        let usedFullPagination = false;
 
-        // 1. Intentar vía puente nativo Android (embed HTML completo con __NEXT_DATA__)
+        // 1. Intentar vía puente nativo Android (embed HTML completo + token de sesión para paginación total)
         const embedUrl = `https://open.spotify.com/embed/${info.type}/${info.id}`;
         if (window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrl === 'function') {
           try {
@@ -2795,11 +2911,13 @@
             const nextDataMatch = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
             if (nextDataMatch) {
               const json = JSON.parse(nextDataMatch[1]);
-              const entity = json?.props?.pageProps?.state?.data?.entity;
+              const state = json?.props?.pageProps?.state || {};
+              embedToken = state?.settings?.session?.accessToken || '';
+              const entity = state?.data?.entity;
               if (entity) {
                 collectionTitle = entity.title || entity.name || collectionTitle;
                 const coverImages = entity.visualIdentity?.image || entity.coverArt?.sources || [];
-                const defaultCover = coverImages.length > 0 ? (coverImages[coverImages.length - 1].url || coverImages[0].url) : '';
+                defaultCover = coverImages.length > 0 ? (coverImages[coverImages.length - 1].url || coverImages[0].url) : '';
                 if (info.type === 'track') {
                   const title = entity.title || entity.name || 'Canción';
                   const artist = entity.subtitle || (Array.isArray(entity.artists) ? entity.artists.map(a => a.name).join(', ') : 'Spotify');
@@ -2827,26 +2945,38 @@
           } catch {}
         }
 
-        // 2. Fallback compatible con OTA / CORS sin depender de puente nativo (r.jina.ai + oEmbed)
+        // 1b. Si es playlist y tenemos fetchUrlWithBearer (APK v1.5.12+), paginar TODAS las canciones (+100, +500, +1000...)
+        if (info.type === 'playlist' && embedToken && window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrlWithBearer === 'function') {
+          resHeader.textContent = `Cargando "${collectionTitle}" completa...`;
+          await new Promise(r => setTimeout(r, 15));
+          const allTracks = await fetchAllSpotifyPlaylistPathfinderMobile(info.id, embedToken, defaultCover, (loaded, total) => {
+            resHeader.textContent = `Cargando "${collectionTitle}": ${loaded}/${total} canciones...`;
+          });
+          if (allTracks && allTracks.length >= rawItems.length) {
+            rawItems = allTracks;
+            usedFullPagination = true;
+          }
+        }
+
+        // 2. Fallback compatible con OTA / CORS sin puente nativo: intentar /embed/ en r.jina.ai (hasta 100 canciones) y luego página pública
         if (!rawItems.length) {
-          const spotifyPublicUrl = `https://open.spotify.com/${info.type}/${info.id}`;
-          try {
-            const jinaRes = await fetch(`https://r.jina.ai/${spotifyPublicUrl}`);
-            if (jinaRes.ok) {
+          const fallbackUrls = [
+            `https://r.jina.ai/https://open.spotify.com/embed/${info.type}/${info.id}`,
+            `https://r.jina.ai/https://open.spotify.com/${info.type}/${info.id}`
+          ];
+          for (const target of fallbackUrls) {
+            try {
+              const jinaRes = await fetch(target);
+              if (!jinaRes.ok) continue;
               const md = await jinaRes.text();
-              if (info.type === 'track') {
-                const parsedTrack = parseSpotifyTracksFromJinaMarkdown(md, info.id);
-                if (parsedTrack.items.length) {
-                  rawItems = [parsedTrack.items[0]];
-                  collectionTitle = parsedTrack.items[0].title;
-                }
-              } else {
-                const parsedPl = parseSpotifyTracksFromJinaMarkdown(md, info.id);
-                collectionTitle = parsedPl.collectionTitle;
-                rawItems = parsedPl.items;
+              const parsed = parseSpotifyTracksFromJinaMarkdown(md, info.id);
+              if (parsed.items.length > rawItems.length) {
+                rawItems = info.type === 'track' ? [parsed.items[0]] : parsed.items;
+                collectionTitle = info.type === 'track' ? parsed.items[0].title : parsed.collectionTitle;
               }
-            }
-          } catch {}
+              if (rawItems.length >= 100 || info.type === 'track') break;
+            } catch {}
+          }
         }
 
         // 3. Fallback oEmbed para canción suelta
@@ -2880,9 +3010,12 @@
           items: rawItems
         };
 
+        const needsApkForMore = info.type === 'playlist' && !usedFullPagination && rawItems.length >= 99 && !(window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrlWithBearer === 'function');
         if (banner && info.type !== 'track') {
           bannerTitle.textContent = collectionTitle;
-          bannerSub.textContent = `${rawItems.length} canciones • Se guardarán en el orden exacto del link`;
+          bannerSub.textContent = needsApkForMore
+            ? `${rawItems.length} canciones • Actualiza el APK v1.5.12 si tu playlist tiene más de 100`
+            : `${rawItems.length} canciones • Se guardarán en el orden exacto del link`;
           banner.style.display = 'flex';
         }
 
@@ -2917,22 +3050,37 @@
           ];
           for (const host of invidiousHosts) {
             try {
-              const r = await fetch(`${host}/api/v1/playlists/${encodeURIComponent(ytInfo.listId)}`);
-              if (r.ok) {
+              const seenIds = new Set();
+              let expectedTotal = Infinity;
+              for (let page = 1; page <= 15; page++) {
+                const pageUrl = `${host}/api/v1/playlists/${encodeURIComponent(ytInfo.listId)}` + (page > 1 ? `?page=${page}` : '');
+                const r = await fetch(pageUrl);
+                if (!r.ok) break;
                 const data = await r.json();
-                if (data && Array.isArray(data.videos) && data.videos.length) {
+                if (!data || !Array.isArray(data.videos) || data.videos.length === 0) break;
+                if (page === 1) {
                   collectionTitle = data.title || collectionTitle;
-                  rawItems = data.videos.map((v, idx) => ({
-                    id: 'yt_' + (v.videoId || idx),
+                  if (typeof data.videoCount === 'number' && data.videoCount > 0) expectedTotal = data.videoCount;
+                }
+                let addedOnPage = 0;
+                for (const v of data.videos) {
+                  const vid = v.videoId || '';
+                  if (vid && seenIds.has(vid)) continue;
+                  if (vid) seenIds.add(vid);
+                  rawItems.push({
+                    id: 'yt_' + (vid || rawItems.length),
                     title: v.title || 'Canción',
                     artist: v.author || 'YouTube',
-                    thumbnail: v.videoId ? `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg` : '',
+                    thumbnail: vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '',
                     duration: v.lengthSeconds || 0,
-                    trackOrder: idx + 1
-                  }));
-                  break;
+                    trackOrder: rawItems.length + 1
+                  });
+                  addedOnPage++;
                 }
+                resHeader.textContent = `Cargando "${collectionTitle}": ${rawItems.length} canciones...`;
+                if (rawItems.length >= expectedTotal || addedOnPage === 0) break;
               }
+              if (rawItems.length > 0) break;
             } catch {}
           }
         } else if (ytInfo.type === 'video') {
@@ -3271,7 +3419,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.11';
+    const CURRENT_CLIENT_VERSION = '1.5.12';
 
     function initPlaylistsUI() {
       loadPlaylists();
