@@ -2191,15 +2191,46 @@
     bottomPlayer.onclick = () => modalPlayer.classList.add('open');
     mpCloseBtn.onclick = () => modalPlayer.classList.remove('open');
 
+    function getValidMobileDriveToken(forceRefresh = false) {
+      try {
+        if (forceRefresh && window.SSpotifyNative?.refreshGoogleDriveToken) {
+          return window.SSpotifyNative.refreshGoogleDriveToken() || '';
+        }
+        if (window.SSpotifyNative?.getGoogleDriveToken) {
+          return window.SSpotifyNative.getGoogleDriveToken() || '';
+        }
+      } catch {}
+      return '';
+    }
+
     async function uploadBlobToMobileDrive(track, blob) {
       try {
-        const token = window.SSpotifyNative?.getGoogleDriveToken ? window.SSpotifyNative.getGoogleDriveToken() : '';
+        let token = getValidMobileDriveToken(false);
         if (!token) return '';
-        let folderId = localStorage.getItem('sspotify_mobile_drive_folder_id') || '';
-        if (!folderId) {
-          const searchRes = await fetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent("name='SSpotify_Musica' and mimeType='application/vnd.google-apps.folder' and trashed=false") + "&fields=files(id,name)", {
-            headers: { Authorization: 'Bearer ' + token }
+
+        const doDriveFetch = async (url, options = {}) => {
+          let res = await fetch(url, {
+            ...options,
+            headers: { ...(options.headers || {}), Authorization: 'Bearer ' + token }
           });
+          if (res.status === 401) {
+            const fresh = getValidMobileDriveToken(true);
+            if (fresh && fresh !== token) {
+              token = fresh;
+              res = await fetch(url, {
+                ...options,
+                headers: { ...(options.headers || {}), Authorization: 'Bearer ' + token }
+              });
+            }
+          }
+          return res;
+        };
+
+        let folderId = localStorage.getItem('sspotify_mobile_drive_folder_id')
+          || (window.SSpotifyNative?.getDriveFolderId ? window.SSpotifyNative.getDriveFolderId() : '')
+          || '';
+        if (!folderId) {
+          const searchRes = await doDriveFetch("https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent("name='SSpotify_Musica' and mimeType='application/vnd.google-apps.folder' and trashed=false") + "&fields=files(id,name)");
           if (searchRes.ok) {
             const searchJson = await searchRes.json();
             if (searchJson.files && searchJson.files.length > 0) {
@@ -2207,12 +2238,9 @@
             }
           }
           if (!folderId) {
-            const createRes = await fetch("https://www.googleapis.com/drive/v3/files", {
+            const createRes = await doDriveFetch("https://www.googleapis.com/drive/v3/files", {
               method: 'POST',
-              headers: {
-                Authorization: 'Bearer ' + token,
-                'Content-Type': 'application/json'
-              },
+              headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ name: 'SSpotify_Musica', mimeType: 'application/vnd.google-apps.folder' })
             });
             if (createRes.ok) {
@@ -2220,21 +2248,26 @@
               folderId = createJson.id || '';
             }
           }
-          if (folderId) localStorage.setItem('sspotify_mobile_drive_folder_id', folderId);
+          if (folderId) {
+            localStorage.setItem('sspotify_mobile_drive_folder_id', folderId);
+            try { window.SSpotifyNative?.setDriveFolderId?.(folderId); } catch {}
+          }
         }
 
         const safeName = `${track.artist || 'Artista'} - ${track.title || 'Cancion'}`.replace(/[\\/:*?"<>|]/g, '').trim() + '.m4a';
         const metadata = { name: safeName };
         if (folderId) metadata.parents = [folderId];
 
-        const form = new FormData();
-        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
-        form.append('file', blob);
+        const buildForm = () => {
+          const f = new FormData();
+          f.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+          f.append('file', blob);
+          return f;
+        };
 
-        const uploadRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+        const uploadRes = await doDriveFetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
           method: 'POST',
-          headers: { Authorization: 'Bearer ' + token },
-          body: form
+          body: buildForm()
         });
         if (uploadRes.ok) {
           const upJson = await uploadRes.json();
@@ -3309,9 +3342,7 @@
     }
 
     function initStorageManager() {
-      updateStorageHeaderBadge();
-
-      // Sincronizar cuenta si ya estaba autenticada en el sistema nativo de Android
+      // Sincronizar cuenta, carpeta y modo de almacenamiento persistidos nativamente en Android
       if (window.SSpotifyNative && window.SSpotifyNative.getGoogleDriveAccount) {
         try {
           const nativeAcc = window.SSpotifyNative.getGoogleDriveAccount();
@@ -3319,16 +3350,36 @@
             driveAccountEmail = nativeAcc;
             localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
           }
+          if (window.SSpotifyNative.getDriveFolderId) {
+            const nativeFolder = window.SSpotifyNative.getDriveFolderId();
+            if (nativeFolder && !localStorage.getItem('sspotify_mobile_drive_folder_id')) {
+              localStorage.setItem('sspotify_mobile_drive_folder_id', nativeFolder);
+            }
+          }
+          if (window.SSpotifyNative.getStorageMode) {
+            const nativeMode = window.SSpotifyNative.getStorageMode();
+            if (nativeMode && (nativeMode === 'local' || driveAccountEmail)) {
+              currentStorageMode = nativeMode;
+              pendingModalMode = nativeMode;
+              localStorage.setItem('sspotify_mobile_storage_mode', nativeMode);
+            } else if (driveAccountEmail && (currentStorageMode === 'drive' || currentStorageMode === 'both')) {
+              window.SSpotifyNative.setStorageMode?.(currentStorageMode);
+            }
+          }
         } catch {}
       }
+
+      updateStorageHeaderBadge();
 
       // Callback invocado automáticamente cuando Google aprueba el inicio de sesión
       window.onGoogleDriveAuthSuccess = function(email) {
         driveAccountEmail = email;
         localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
-        currentStorageMode = 'drive';
-        pendingModalMode = 'drive';
-        localStorage.setItem('sspotify_mobile_storage_mode', 'drive');
+        const preservedMode = currentStorageMode === 'both' ? 'both' : 'drive';
+        currentStorageMode = preservedMode;
+        pendingModalMode = preservedMode;
+        localStorage.setItem('sspotify_mobile_storage_mode', preservedMode);
+        try { window.SSpotifyNative?.setStorageMode?.(preservedMode); } catch {}
         updateStorageHeaderBadge();
         syncStorageModalUI();
         showToast(`✅ Cuenta "${email}" verificada oficialmente por Google`);
@@ -3404,6 +3455,7 @@
 
         currentStorageMode = pendingModalMode;
         localStorage.setItem('sspotify_mobile_storage_mode', currentStorageMode);
+        try { window.SSpotifyNative?.setStorageMode?.(currentStorageMode); } catch {}
         updateStorageHeaderBadge();
         closeStorageModal();
 
@@ -3419,7 +3471,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.12';
+    const CURRENT_CLIENT_VERSION = '1.5.13';
 
     function initPlaylistsUI() {
       loadPlaylists();

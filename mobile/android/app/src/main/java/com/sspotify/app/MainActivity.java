@@ -7,6 +7,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -34,8 +35,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.12";
+    private static final String DEFAULT_VERSION = "1.5.13";
     private static final String PREFS_NAME = "SSpotifyOta";
+    private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
     private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
     private static final String GITHUB_INDEX_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/mobile/www/index.html";
@@ -46,9 +48,80 @@ public class MainActivity extends AppCompatActivity {
     private static final String GOOGLE_REDIRECT_URI = "http://127.0.0.1:53218/";
     private static final String KEY_DRIVE_EMAIL = "drive_verified_email";
     private static final String KEY_DRIVE_TOKEN = "drive_access_token";
+    private static final String KEY_DRIVE_REFRESH_TOKEN = "drive_refresh_token";
+    private static final String KEY_DRIVE_TOKEN_EXPIRY = "drive_token_expiry";
+    private static final String KEY_STORAGE_MODE = "drive_storage_mode";
+    private static final String KEY_DRIVE_FOLDER_ID = "drive_folder_id";
 
     private WebView webView;
     private ScheduledExecutorService otaScheduler;
+
+    private SharedPreferences getDrivePrefs() {
+        SharedPreferences drivePrefs = getSharedPreferences(DRIVE_PREFS_NAME, MODE_PRIVATE);
+        if (!drivePrefs.contains(KEY_DRIVE_EMAIL)) {
+            SharedPreferences legacy = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+            String legacyEmail = legacy.getString(KEY_DRIVE_EMAIL, "");
+            String legacyToken = legacy.getString(KEY_DRIVE_TOKEN, "");
+            if (!legacyEmail.isEmpty()) {
+                drivePrefs.edit()
+                        .putString(KEY_DRIVE_EMAIL, legacyEmail)
+                        .putString(KEY_DRIVE_TOKEN, legacyToken)
+                        .apply();
+            }
+        }
+        return drivePrefs;
+    }
+
+    private synchronized String refreshGoogleAccessTokenNative() {
+        SharedPreferences prefs = getDrivePrefs();
+        String refreshToken = prefs.getString(KEY_DRIVE_REFRESH_TOKEN, "");
+        if (refreshToken.isEmpty()) return "";
+
+        try {
+            URL tokenUrl = new URL("https://oauth2.googleapis.com/token");
+            HttpURLConnection conn = (HttpURLConnection) tokenUrl.openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(8000);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+
+            String body = "client_id=" + Uri.encode(GOOGLE_CLIENT_ID)
+                    + "&client_secret=" + Uri.encode(GOOGLE_CLIENT_SECRET)
+                    + "&refresh_token=" + Uri.encode(refreshToken)
+                    + "&grant_type=refresh_token";
+
+            OutputStream os = conn.getOutputStream();
+            os.write(body.getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.close();
+
+            if (conn.getResponseCode() == 200) {
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder resp = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) resp.append(line);
+                br.close();
+
+                JSONObject json = new JSONObject(resp.toString());
+                String newAccess = json.optString("access_token", "");
+                if (!newAccess.isEmpty()) {
+                    long expiresIn = json.optLong("expires_in", 3500L);
+                    long expiryMs = System.currentTimeMillis() + Math.max(60L, expiresIn - 90L) * 1000L;
+                    SharedPreferences.Editor ed = prefs.edit()
+                            .putString(KEY_DRIVE_TOKEN, newAccess)
+                            .putLong(KEY_DRIVE_TOKEN_EXPIRY, expiryMs);
+                    String newRefresh = json.optString("refresh_token", "");
+                    if (!newRefresh.isEmpty()) {
+                        ed.putString(KEY_DRIVE_REFRESH_TOKEN, newRefresh);
+                    }
+                    ed.apply();
+                    return newAccess;
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
 
     public class SSpotifyNativeBridge {
         @JavascriptInterface
@@ -74,20 +147,64 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void disconnectGoogleDrive() {
-            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            prefs.edit().remove(KEY_DRIVE_EMAIL).remove(KEY_DRIVE_TOKEN).apply();
+            getDrivePrefs().edit()
+                    .remove(KEY_DRIVE_EMAIL)
+                    .remove(KEY_DRIVE_TOKEN)
+                    .remove(KEY_DRIVE_REFRESH_TOKEN)
+                    .remove(KEY_DRIVE_TOKEN_EXPIRY)
+                    .remove(KEY_DRIVE_FOLDER_ID)
+                    .putString(KEY_STORAGE_MODE, "local")
+                    .apply();
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .remove(KEY_DRIVE_EMAIL)
+                    .remove(KEY_DRIVE_TOKEN)
+                    .apply();
         }
 
         @JavascriptInterface
         public String getGoogleDriveAccount() {
-            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            return prefs.getString(KEY_DRIVE_EMAIL, "");
+            return getDrivePrefs().getString(KEY_DRIVE_EMAIL, "");
         }
 
         @JavascriptInterface
         public String getGoogleDriveToken() {
-            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            return prefs.getString(KEY_DRIVE_TOKEN, "");
+            SharedPreferences prefs = getDrivePrefs();
+            String token = prefs.getString(KEY_DRIVE_TOKEN, "");
+            long expiry = prefs.getLong(KEY_DRIVE_TOKEN_EXPIRY, 0L);
+            String refresh = prefs.getString(KEY_DRIVE_REFRESH_TOKEN, "");
+            if (!refresh.isEmpty() && (token.isEmpty() || System.currentTimeMillis() >= expiry)) {
+                String refreshed = refreshGoogleAccessTokenNative();
+                if (!refreshed.isEmpty()) return refreshed;
+            }
+            return token;
+        }
+
+        @JavascriptInterface
+        public String refreshGoogleDriveToken() {
+            String refreshed = refreshGoogleAccessTokenNative();
+            return refreshed.isEmpty() ? getDrivePrefs().getString(KEY_DRIVE_TOKEN, "") : refreshed;
+        }
+
+        @JavascriptInterface
+        public String getStorageMode() {
+            return getDrivePrefs().getString(KEY_STORAGE_MODE, "");
+        }
+
+        @JavascriptInterface
+        public void setStorageMode(String mode) {
+            if (mode == null || mode.isEmpty()) return;
+            getDrivePrefs().edit().putString(KEY_STORAGE_MODE, mode).apply();
+        }
+
+        @JavascriptInterface
+        public String getDriveFolderId() {
+            return getDrivePrefs().getString(KEY_DRIVE_FOLDER_ID, "");
+        }
+
+        @JavascriptInterface
+        public void setDriveFolderId(String folderId) {
+            if (folderId == null) return;
+            getDrivePrefs().edit().putString(KEY_DRIVE_FOLDER_ID, folderId).apply();
         }
 
         @JavascriptInterface
@@ -177,6 +294,25 @@ public class MainActivity extends AppCompatActivity {
         if (!liveDir.exists()) {
             liveDir.mkdirs();
         }
+
+        // Si se instaló un APK nuevo encima de uno anterior, limpiar solo el OTA viejo (sin tocar sesión de Drive)
+        SharedPreferences otaPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        String lastApkVersion = otaPrefs.getString("bundled_apk_version", "");
+        if (!DEFAULT_VERSION.equals(lastApkVersion)) {
+            File staleLiveIndex = new File(liveDir, "index.html");
+            if (staleLiveIndex.exists()) staleLiveIndex.delete();
+            otaPrefs.edit()
+                    .putString("bundled_apk_version", DEFAULT_VERSION)
+                    .putString(KEY_OTA_VERSION, DEFAULT_VERSION)
+                    .apply();
+        }
+        getDrivePrefs();
+
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            cm.setAcceptThirdPartyCookies(webView, true);
+        } catch (Exception ignored) {}
 
         final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/live/", new WebViewAssetLoader.InternalStoragePathHandler(this, liveDir))
@@ -298,6 +434,8 @@ public class MainActivity extends AppCompatActivity {
 
                     JSONObject json = new JSONObject(resp.toString());
                     String accessToken = json.optString("access_token", "");
+                    String refreshToken = json.optString("refresh_token", "");
+                    long expiresIn = json.optLong("expires_in", 3500L);
 
                     // 2. Obtener el correo verificado de Google desde el endpoint UserInfo
                     URL uInfoUrl = new URL("https://www.googleapis.com/oauth2/v2/userinfo");
@@ -314,11 +452,22 @@ public class MainActivity extends AppCompatActivity {
                         String verifiedEmail = uJson.optString("email", "");
 
                         if (!verifiedEmail.isEmpty()) {
-                            SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-                            prefs.edit()
+                            long expiryMs = System.currentTimeMillis() + Math.max(60L, expiresIn - 90L) * 1000L;
+                            SharedPreferences prefs = getDrivePrefs();
+                            String currentMode = prefs.getString(KEY_STORAGE_MODE, "drive");
+                            if (!"both".equals(currentMode)) currentMode = "drive";
+
+                            SharedPreferences.Editor ed = prefs.edit()
                                     .putString(KEY_DRIVE_EMAIL, verifiedEmail)
                                     .putString(KEY_DRIVE_TOKEN, accessToken)
-                                    .apply();
+                                    .putLong(KEY_DRIVE_TOKEN_EXPIRY, expiryMs)
+                                    .putString(KEY_STORAGE_MODE, currentMode);
+                            if (!refreshToken.isEmpty()) {
+                                ed.putString(KEY_DRIVE_REFRESH_TOKEN, refreshToken);
+                            }
+                            ed.apply();
+
+                            try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
 
                             runOnUiThread(() -> {
                                 loadAppUrl();
