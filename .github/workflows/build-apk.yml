@@ -65,8 +65,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/heads/main')
         with:
-          tag_name: v1.5.6
-          name: "SSpotify Mobile v1.5.6 (Android APK Oficial)"
+          tag_name: v1.5.7
+          name: "SSpotify Mobile v1.5.7 (Android APK Oficial)"
           draft: false
           prerelease: false
           body: |
@@ -80,13 +80,10 @@ jobs:
             2. Cuando termine la descarga, abre el archivo en tu celular y selecciona **Instalar**.
             3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas sin volver a instalar nada.
 
-            ### ✨ Novedades v1.5.6:
-            - **Selector Interactivo de Almacenamiento (Celular / Google Drive):** Botón táctil en la cabecera para alternar fácilmente entre guardar en la memoria interna del teléfono o vincular Google Drive.
-            - **Modal de Configuración de Google Drive en Celular:** Permite conectar tu cuenta de Gmail, ver el estado de vinculación y leer consejos para aprovechar los 15 GB gratuitos en una cuenta nueva.
-            - **Descarga directa de SSpotify.apk:** Archivo listo para instalar en cualquier Android.
+            ### ✨ Novedades v1.5.7:
+            - **Autenticación Oficial y Verificación Segura de Google Drive:** Se eliminó el campo manual de correo para que nadie pueda acceder o suplantar el Google Drive de otra persona. Ahora la vinculación exige iniciar sesión directamente en Google con contraseña y permisos oficiales.
+            - **Selector de Almacenamiento Celular / Drive:** Alterna entre memoria interna del celular o tu propia nube de Google Drive.
             - **Actualizador Automático OTA (Over-The-Air):** Las nuevas versiones se sincronizan automáticamente sin volver a instalar el APK.
-            - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
-            - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
             - **Descargas Offline en Celular:** Guarda canciones en el almacenamiento interno para escuchar sin internet.
             - **Controles de Pantalla de Bloqueo y Notificaciones:** MediaSession nativo de Android.
           files: dist-apk/SSpotify.apk

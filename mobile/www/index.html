@@ -972,7 +972,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v1.5.6</span>
+        <span id="otaHeaderVersion">v1.5.7</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" title="Modo de almacenamiento: Celular o Google Drive">
         <span id="storageBadgeIcon">💾</span>
@@ -1045,19 +1045,21 @@
           <div class="mobile-drive-account-box" id="mobileDriveAccountBox">
             <div id="mDriveNotConnected">
               <div class="m-drive-status-row">
-                <span>Estado:</span>
-                <span class="badge-disconnected" id="mDriveStatusLabel">Sin vincular</span>
+                <span>Seguridad:</span>
+                <span class="badge-disconnected" id="mDriveStatusLabel">🔒 Verificación requerida</span>
               </div>
+              <p style="font-size:11px; color:var(--sp-subdued); margin:0 0 10px; line-height:1.4;">
+                Para que nadie pueda acceder al almacenamiento de otra persona, debes identificarte con tu contraseña y permisos oficiales de Google.
+              </p>
               <div class="m-drive-inputs">
-                <input type="email" id="mobileDriveEmailInput" class="m-drive-input" placeholder="Ingresa tu correo Gmail (ej: mi.musica@gmail.com)" />
                 <button type="button" class="btn-connect-drive" id="btnConnectMobileDrive">
-                  <svg viewBox="0 0 24 24" width="16" height="16">
+                  <svg viewBox="0 0 24 24" width="18" height="18">
                     <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
                     <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
                     <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
                     <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
                   </svg>
-                  <span>Vincular Google Drive</span>
+                  <span id="btnConnectDriveText">Verificar con Google (Iniciar sesión)</span>
                 </button>
               </div>
             </div>
@@ -1066,11 +1068,11 @@
               <div class="m-drive-connected-row">
                 <div class="m-drive-avatar" id="mDriveAvatar">G</div>
                 <div class="m-drive-info">
-                  <span class="m-drive-badge">✓ Vinculado a Google Drive</span>
+                  <span class="m-drive-badge">✓ Cuenta verificada con Google</span>
                   <span class="m-drive-email" id="mDriveEmail">usuario@gmail.com</span>
                   <span class="m-drive-folder">📁 Mi unidad / SSpotify_Musica</span>
                 </div>
-                <button type="button" class="btn-disconnect-mini" id="btnDisconnectMobileDrive">Desvincular</button>
+                <button type="button" class="btn-disconnect-mini" id="btnDisconnectMobileDrive">Cerrar sesión</button>
               </div>
             </div>
           </div>
@@ -1764,6 +1766,30 @@
     function initStorageManager() {
       updateStorageHeaderBadge();
 
+      // Sincronizar cuenta si ya estaba autenticada en el sistema nativo de Android
+      if (window.SSpotifyNative && window.SSpotifyNative.getGoogleDriveAccount) {
+        try {
+          const nativeAcc = window.SSpotifyNative.getGoogleDriveAccount();
+          if (nativeAcc) {
+            driveAccountEmail = nativeAcc;
+            localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
+          }
+        } catch {}
+      }
+
+      // Callback invocado automáticamente cuando Google aprueba el inicio de sesión
+      window.onGoogleDriveAuthSuccess = function(email) {
+        driveAccountEmail = email;
+        localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
+        currentStorageMode = 'drive';
+        pendingModalMode = 'drive';
+        localStorage.setItem('sspotify_mobile_storage_mode', 'drive');
+        updateStorageHeaderBadge();
+        syncStorageModalUI();
+        showToast(`✅ Cuenta "${email}" verificada oficialmente por Google`);
+        renderAllViews();
+      };
+
       // Abrir modal al pulsar el botón del header
       document.getElementById('storageBadge')?.addEventListener('click', () => {
         openStorageModal();
@@ -1784,49 +1810,46 @@
       document.getElementById('optCardDrive')?.addEventListener('click', () => {
         pendingModalMode = 'drive';
         syncStorageModalUI();
-        if (!driveAccountEmail) {
-          document.getElementById('mobileDriveEmailInput')?.focus();
-        }
       });
 
-      // Vincular cuenta de Google Drive
+      // Iniciar sesión oficial de Google con verificación por contraseña
       document.getElementById('btnConnectMobileDrive')?.addEventListener('click', () => {
-        const input = document.getElementById('mobileDriveEmailInput');
-        const email = (input?.value || '').trim();
-        if (!email || !email.includes('@')) {
-          showToast('⚠️ Ingresa un correo válido (ej: mi.musica@gmail.com)');
-          input?.focus();
-          return;
+        const btnText = document.getElementById('btnConnectDriveText');
+        if (btnText) btnText.textContent = 'Abriendo inicio de sesión oficial de Google...';
+        showToast('Inicia sesión en la página oficial de Google con tu correo y contraseña...');
+
+        if (window.SSpotifyNative && window.SSpotifyNative.loginGoogleDrive) {
+          window.SSpotifyNative.loginGoogleDrive();
+        } else {
+          // Fallback para navegador web estándar
+          const OAUTH_CLIENT_ID = '202264815644.apps.googleusercontent.com';
+          const REDIRECT_URI = 'http://127.0.0.1:53218/';
+          const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${OAUTH_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive.file')}&access_type=offline&prompt=consent%20select_account`;
+          window.location.href = oauthUrl;
         }
-        driveAccountEmail = email;
-        localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
-        pendingModalMode = 'drive';
-        syncStorageModalUI();
-        showToast(`✓ Google Drive vinculado a ${driveAccountEmail}`);
       });
 
-      // Desvincular cuenta de Google Drive
+      // Desvincular / Cerrar sesión de Google Drive
       document.getElementById('btnDisconnectMobileDrive')?.addEventListener('click', () => {
+        if (window.SSpotifyNative && window.SSpotifyNative.disconnectGoogleDrive) {
+          try { window.SSpotifyNative.disconnectGoogleDrive(); } catch {}
+        }
         driveAccountEmail = '';
         localStorage.removeItem('sspotify_mobile_drive_email');
+        currentStorageMode = 'local';
         pendingModalMode = 'local';
+        localStorage.setItem('sspotify_mobile_storage_mode', 'local');
+        updateStorageHeaderBadge();
         syncStorageModalUI();
-        showToast('Google Drive desvinculado. Modo En celular activado.');
+        showToast('Sesión de Google Drive cerrada. Modo Celular activado.');
+        renderAllViews();
       });
 
       // Aplicar modo de almacenamiento seleccionado
       document.getElementById('btnApplyStorageMode')?.addEventListener('click', () => {
         if (pendingModalMode === 'drive' && !driveAccountEmail) {
-          const input = document.getElementById('mobileDriveEmailInput');
-          const email = (input?.value || '').trim();
-          if (email && email.includes('@')) {
-            driveAccountEmail = email;
-            localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
-          } else {
-            showToast('⚠️ Primero ingresa tu correo de Google Drive arriba');
-            input?.focus();
-            return;
-          }
+          showToast('⚠️ Debes verificar tu cuenta con Google antes de activar el Modo Drive');
+          return;
         }
 
         currentStorageMode = pendingModalMode;
@@ -1841,10 +1864,15 @@
         }
         renderAllViews();
       });
+        } else {
+          showToast('💾 Modo En Celular activado (Memoria interna)');
+        }
+        renderAllViews();
+      });
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.6';
+    const CURRENT_CLIENT_VERSION = '1.5.7';
 
     function initOtaEngine() {
       const headerVersion = document.getElementById('otaHeaderVersion');
