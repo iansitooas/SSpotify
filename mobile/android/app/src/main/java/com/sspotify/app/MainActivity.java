@@ -18,24 +18,31 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.13";
+    private static final String DEFAULT_VERSION = "1.5.14";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -208,6 +215,11 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public boolean hasFullAudioProxy() {
+            return true;
+        }
+
+        @JavascriptInterface
         public String resolveRedirectUrl(String urlString) {
             String current = urlString;
             for (int i = 0; i < 6; i++) {
@@ -361,6 +373,9 @@ public class MainActivity extends AppCompatActivity {
                         processGoogleAuthCode(code);
                     }
                     return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream("Autenticando con Google...".getBytes(StandardCharsets.UTF_8)));
+                }
+                if (uri != null && "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) && "/full-audio".equals(uri.getPath())) {
+                    return handleFullAudioRequest(uri, request.getRequestHeaders());
                 }
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
@@ -604,6 +619,356 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         }).start();
+    }
+
+    private static final String VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+    private static final String CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
+
+    private static class ResolvedAudio {
+        final String url;
+        final String mimeType;
+        final long contentLength;
+        final String userAgent;
+        final String referer;
+        final long expiresAt;
+
+        ResolvedAudio(String url, String mimeType, long contentLength, String userAgent, String referer) {
+            this.url = url;
+            this.mimeType = mimeType;
+            this.contentLength = contentLength;
+            this.userAgent = userAgent;
+            this.referer = referer;
+            this.expiresAt = System.currentTimeMillis() + 20 * 60 * 1000L;
+        }
+    }
+
+    private final ConcurrentHashMap<String, ResolvedAudio> fullAudioCache = new ConcurrentHashMap<>();
+
+    private String httpGetRaw(String urlStr, String ua) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", ua);
+            conn.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            if (conn.getResponseCode() >= 400) return "";
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line).append("\n");
+            br.close();
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private String searchYoutubeVideoIdNative(String query) {
+        if (query == null || query.trim().isEmpty()) return "";
+        String searchUrl = "https://www.youtube.com/results?search_query=" + Uri.encode(query.trim() + " audio");
+        String html = httpGetRaw(searchUrl, CHROME_UA);
+        if (html.isEmpty()) return "";
+        Matcher m = Pattern.compile("\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
+        if (m.find()) return m.group(1);
+        Matcher fallback = Pattern.compile("\"videoId\":\"([A-Za-z0-9_-]{11})\"").matcher(html);
+        return fallback.find() ? fallback.group(1) : "";
+    }
+
+    private ResolvedAudio resolveYoutubeVisionOsAudio(String videoId) {
+        if (videoId == null || videoId.length() != 11) return null;
+        try {
+            String embedHtml = httpGetRaw("https://www.youtube.com/embed/" + videoId, CHROME_UA);
+            String visitorData = "";
+            Matcher vm = Pattern.compile("\"visitorData\":\"([^\"]+)\"").matcher(embedHtml);
+            if (vm.find()) visitorData = vm.group(1);
+
+            JSONObject client = new JSONObject();
+            client.put("clientName", "VISIONOS");
+            client.put("clientVersion", "1.02");
+            client.put("deviceMake", "Apple");
+            client.put("deviceModel", "RealityDevice17,1");
+            client.put("userAgent", VISIONOS_UA);
+            client.put("osName", "visionOS");
+            client.put("osVersion", "26.5.23O471");
+            client.put("hl", "en");
+            client.put("timeZone", "UTC");
+            client.put("utcOffsetMinutes", 0);
+
+            JSONObject context = new JSONObject();
+            context.put("client", client);
+
+            JSONObject html5 = new JSONObject();
+            html5.put("html5Preference", "HTML5_PREF_WANTS");
+            JSONObject playback = new JSONObject();
+            playback.put("contentPlaybackContext", html5);
+
+            JSONObject payload = new JSONObject();
+            payload.put("context", context);
+            payload.put("videoId", videoId);
+            payload.put("playbackContext", playback);
+            payload.put("contentCheckOk", true);
+            payload.put("racyCheckOk", true);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", VISIONOS_UA);
+            conn.setRequestProperty("X-Youtube-Client-Name", "101");
+            conn.setRequestProperty("X-Youtube-Client-Version", "1.02");
+            conn.setRequestProperty("Origin", "https://www.youtube.com");
+            if (!visitorData.isEmpty()) conn.setRequestProperty("X-Goog-Visitor-Id", visitorData);
+
+            OutputStream os = conn.getOutputStream();
+            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            os.flush();
+            os.close();
+
+            if (conn.getResponseCode() != 200) return null;
+            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = br.readLine()) != null) sb.append(line);
+            br.close();
+
+            JSONObject root = new JSONObject(sb.toString());
+            JSONObject streaming = root.optJSONObject("streamingData");
+            if (streaming == null) return null;
+            JSONArray formats = streaming.optJSONArray("adaptiveFormats");
+            if (formats == null) return null;
+
+            JSONObject chosen = null;
+            for (int i = 0; i < formats.length(); i++) {
+                JSONObject f = formats.getJSONObject(i);
+                String mime = f.optString("mimeType", "");
+                if (!mime.startsWith("audio/") || !f.has("url")) continue;
+                int itag = f.optInt("itag", 0);
+                if (itag == 140) {
+                    chosen = f;
+                    break;
+                }
+                if (chosen == null || (mime.contains("audio/mp4") && !chosen.optString("mimeType", "").contains("audio/mp4"))) {
+                    chosen = f;
+                }
+            }
+            if (chosen == null) return null;
+
+            String streamUrl = chosen.optString("url", "");
+            if (streamUrl.isEmpty()) return null;
+            String mimeType = chosen.optString("mimeType", "audio/mp4").split(";")[0].trim();
+            long contentLen = chosen.optLong("contentLength", 0L);
+            return new ResolvedAudio(streamUrl, mimeType, contentLen, VISIONOS_UA, "");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private ResolvedAudio resolveJioSaavnAudio(String query) {
+        if (query == null || query.trim().isEmpty()) return null;
+        try {
+            String searchJson = httpGetRaw(
+                    "https://www.jiosaavn.com/api.php?__call=search.getResults&p=1&q=" + Uri.encode(query.trim()) + "&_format=json&_marker=0&api_version=4&ctx=web6dot0",
+                    CHROME_UA
+            );
+            if (searchJson.isEmpty()) return null;
+            JSONObject root = new JSONObject(searchJson);
+            JSONArray results = root.optJSONArray("results");
+            if (results == null || results.length() == 0) return null;
+            JSONObject first = results.getJSONObject(0);
+            JSONObject more = first.optJSONObject("more_info");
+            String enc = more != null ? more.optString("encrypted_media_url", "") : "";
+            if (enc.isEmpty()) return null;
+
+            String authJson = httpGetRaw(
+                    "https://www.jiosaavn.com/api.php?__call=song.generateAuthToken&url=" + Uri.encode(enc) + "&bitrate=128&api_version=4&_format=json&ctx=web6dot0&_marker=0",
+                    CHROME_UA
+            );
+            if (authJson.isEmpty()) return null;
+            JSONObject authObj = new JSONObject(authJson);
+            String authUrl = authObj.optString("auth_url", "");
+            if (authUrl.isEmpty()) return null;
+            return new ResolvedAudio(authUrl, "audio/mp4", 0L, CHROME_UA, "https://www.jiosaavn.com/");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private ResolvedAudio resolveOrGetCachedAudio(String videoId, String query) {
+        String key = (videoId != null && !videoId.isEmpty()) ? ("v:" + videoId) : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
+        ResolvedAudio cached = fullAudioCache.get(key);
+        if (cached != null && System.currentTimeMillis() < cached.expiresAt) {
+            return cached;
+        }
+
+        String vid = (videoId != null && videoId.length() == 11) ? videoId : searchYoutubeVideoIdNative(query);
+        ResolvedAudio resolved = !vid.isEmpty() ? resolveYoutubeVisionOsAudio(vid) : null;
+        if (resolved == null && query != null && !query.trim().isEmpty()) {
+            resolved = resolveJioSaavnAudio(query);
+        }
+        if (resolved != null) {
+            fullAudioCache.put(key, resolved);
+        }
+        return resolved;
+    }
+
+    private static class ChunkedHttpInputStream extends InputStream {
+        private static final long CHUNK_SIZE = 1048576L;
+        private final ResolvedAudio audio;
+        private long pos = 0L;
+        private long chunkRemaining = 0L;
+        private int zeroAdvanceRetries = 0;
+        private HttpURLConnection conn = null;
+        private InputStream stream = null;
+
+        ChunkedHttpInputStream(ResolvedAudio audio) {
+            this.audio = audio;
+        }
+
+        private boolean ensureChunkOpen() throws IOException {
+            if (stream != null && chunkRemaining > 0L) return true;
+            closeChunk();
+            if (pos >= audio.contentLength) return false;
+
+            long end = Math.min(audio.contentLength - 1L, pos + CHUNK_SIZE - 1L);
+            conn = (HttpURLConnection) new URL(audio.url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", audio.userAgent);
+            if (audio.referer != null && !audio.referer.isEmpty()) {
+                conn.setRequestProperty("Referer", audio.referer);
+            }
+            conn.setRequestProperty("Range", "bytes=" + pos + "-" + end);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
+            int code = conn.getResponseCode();
+            if (code >= 400) return false;
+            stream = conn.getInputStream();
+            chunkRemaining = (end - pos) + 1L;
+            return true;
+        }
+
+        private void closeChunk() {
+            if (stream != null) {
+                try { stream.close(); } catch (Exception ignored) {}
+                stream = null;
+            }
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+                conn = null;
+            }
+            chunkRemaining = 0L;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            int n = read(one, 0, 1);
+            return n == -1 ? -1 : (one[0] & 0xFF);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (len == 0) return 0;
+            if (!ensureChunkOpen()) return -1;
+            int toRead = (int) Math.min(len, chunkRemaining);
+            int n = stream.read(b, off, toRead);
+            if (n == -1) {
+                closeChunk();
+                if (++zeroAdvanceRetries > 2) return -1;
+                return read(b, off, len);
+            }
+            zeroAdvanceRetries = 0;
+            pos += n;
+            chunkRemaining -= n;
+            return n;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closeChunk();
+        }
+    }
+
+    private WebResourceResponse handleFullAudioRequest(Uri uri, Map<String, String> reqHeaders) {
+        String videoId = uri.getQueryParameter("v");
+        String query = uri.getQueryParameter("q");
+        ResolvedAudio audio = resolveOrGetCachedAudio(videoId, query);
+
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Access-Control-Allow-Origin", "*");
+        headers.put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+
+        if (audio == null) {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", headers, new ByteArrayInputStream("Audio not found".getBytes(StandardCharsets.UTF_8)));
+        }
+
+        String rangeHeader = null;
+        if (reqHeaders != null) {
+            for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                if ("range".equalsIgnoreCase(entry.getKey())) {
+                    rangeHeader = entry.getValue();
+                    break;
+                }
+            }
+        }
+
+        try {
+            if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                String spec = rangeHeader.substring(6).trim();
+                String[] parts = spec.split("-", 2);
+                long start = parts[0].isEmpty() ? 0L : Long.parseLong(parts[0]);
+                long reqEnd = (parts.length > 1 && !parts[1].isEmpty()) ? Long.parseLong(parts[1]) : -1L;
+
+                long end = reqEnd;
+                if (audio.contentLength > 0L) {
+                    long maxWindowEnd = Math.min(audio.contentLength - 1L, start + 1048576L - 1L);
+                    end = (reqEnd >= start && reqEnd < audio.contentLength) ? Math.min(reqEnd, maxWindowEnd) : maxWindowEnd;
+                }
+
+                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", audio.userAgent);
+                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                conn.setRequestProperty("Range", end >= start ? ("bytes=" + start + "-" + end) : ("bytes=" + start + "-"));
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(12000);
+
+                int code = conn.getResponseCode();
+                if (code >= 400) {
+                    return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream("Upstream failed".getBytes(StandardCharsets.UTF_8)));
+                }
+                String contentRange = conn.getHeaderField("Content-Range");
+                if (contentRange != null) headers.put("Content-Range", contentRange);
+                String cl = conn.getHeaderField("Content-Length");
+                if (cl != null) headers.put("Content-Length", cl);
+                headers.put("Accept-Ranges", "bytes");
+                return new WebResourceResponse(audio.mimeType, null, code, code == 206 ? "Partial Content" : "OK", headers, conn.getInputStream());
+            }
+
+            headers.put("Accept-Ranges", "bytes");
+            if (audio.contentLength > 0L) {
+                headers.put("Content-Length", String.valueOf(audio.contentLength));
+                return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, new ChunkedHttpInputStream(audio));
+            } else {
+                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", audio.userAgent);
+                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(12000);
+                int code = conn.getResponseCode();
+                if (code >= 400) {
+                    return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream("Upstream failed".getBytes(StandardCharsets.UTF_8)));
+                }
+                String cl = conn.getHeaderField("Content-Length");
+                if (cl != null) headers.put("Content-Length", cl);
+                return new WebResourceResponse(audio.mimeType, null, 200, "OK", headers, conn.getInputStream());
+            }
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 502, "Error", headers, new ByteArrayInputStream("Stream error".getBytes(StandardCharsets.UTF_8)));
+        }
     }
 
     @Override

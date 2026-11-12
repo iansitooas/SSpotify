@@ -2056,6 +2056,47 @@
       return `${m}:${s < 10 ? '0' : ''}${s}`;
     }
 
+    function buildFullAudioProxyUrl(track) {
+      try {
+        if (!window.SSpotifyNative || typeof window.SSpotifyNative.hasFullAudioProxy !== 'function' || !window.SSpotifyNative.hasFullAudioProxy()) {
+          return '';
+        }
+        const idStr = String(track?.id || '');
+        const ytId = (idStr.startsWith('yt_') && idStr.length === 14) ? idStr.slice(3) : '';
+        const artistRaw = String(track?.artist || '').trim();
+        const cleanArtist = /^(?:artista|spotify|youtube)$/i.test(artistRaw) ? '' : artistRaw;
+        const q = `${cleanArtist} ${track?.title || ''}`.trim();
+        if (!ytId && !q) return '';
+        return `https://appassets.androidplatform.net/full-audio?v=${encodeURIComponent(ytId)}&q=${encodeURIComponent(q)}`;
+      } catch {
+        return '';
+      }
+    }
+
+    async function fetchPreviewFallbackUrl(track) {
+      let url = track?.previewUrl || '';
+      if (!url && track?.id && !String(track.id).startsWith('sp_') && !String(track.id).startsWith('yt_')) {
+        try {
+          const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
+          const json = await res.json();
+          url = json.results?.[0]?.previewUrl || '';
+        } catch {}
+      }
+      if (!url && track?.title) {
+        try {
+          const q = `${track.artist || ''} ${track.title}`.trim();
+          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`);
+          const json = await res.json();
+          const hit = json.results?.[0];
+          if (hit) {
+            url = hit.previewUrl || '';
+            if (!track.thumbnail && hit.artworkUrl100) track.thumbnail = hit.artworkUrl100.replace('100x100', '300x300');
+          }
+        } catch {}
+      }
+      return url;
+    }
+
     // ==================== REPRODUCCIÓN & ANDROID MEDIASESSION ====================
     async function playTrackByIndex(idx) {
       if (idx < 0 || idx >= currentQueue.length) return;
@@ -2072,30 +2113,15 @@
       if (offlineBlob) {
         currentObjectUrl = URL.createObjectURL(offlineBlob);
         audio.src = currentObjectUrl;
-      } else if (track.streamUrl) {
-        audio.src = track.streamUrl;
       } else {
-        showToast('Descargando audio...');
-        // Buscar audio stream
-        try {
-          if (track.id && !String(track.id).startsWith('sp_')) {
-            const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
-            const json = await res.json();
-            if (json.results && json.results[0]?.previewUrl) {
-              audio.src = json.results[0].previewUrl;
-            }
-          }
-          if (!audio.src && track.title) {
-            const q = `${track.artist || ''} ${track.title}`.trim();
-            const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`);
-            const json = await res.json();
-            if (json.results && json.results[0]?.previewUrl) {
-              audio.src = json.results[0].previewUrl;
-              track.streamUrl = json.results[0].previewUrl;
-            }
-          }
-        } catch {
-          audio.src = track.previewUrl || '';
+        const fullUrl = buildFullAudioProxyUrl(track);
+        if (fullUrl) {
+          audio.src = fullUrl;
+        } else if (track.streamUrl && !/mzstatic\.com/i.test(track.streamUrl)) {
+          audio.src = track.streamUrl;
+        } else {
+          showToast('Cargando audio...');
+          audio.src = (await fetchPreviewFallbackUrl(track)) || '';
         }
       }
 
@@ -2292,26 +2318,36 @@
 
       if (btnEl) btnEl.textContent = 'Descargando...';
       try {
-        let streamUrl = track.streamUrl || track.previewUrl;
-        if (!streamUrl && track.id && !String(track.id).startsWith('sp_')) {
-          const res = await fetch(`https://itunes.apple.com/lookup?id=${track.id}`);
-          const json = await res.json();
-          streamUrl = json.results?.[0]?.previewUrl;
-        }
-        if (!streamUrl && track.title) {
-          const q = `${track.artist || ''} ${track.title}`.trim();
-          const res = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`);
-          const json = await res.json();
-          const hit = json.results?.[0];
-          if (hit) {
-            streamUrl = hit.previewUrl;
-            if (!track.thumbnail && hit.artworkUrl100) track.thumbnail = hit.artworkUrl100.replace('100x100', '300x300');
-          }
+        let blob = null;
+        let usedSourceUrl = '';
+        let downloadedFull = false;
+
+        // 1. Descargar canción completa vía proxy nativo Android (YouTube VISIONOS + chunked Range + JioSaavn fallback)
+        const fullUrl = buildFullAudioProxyUrl(track);
+        if (fullUrl) {
+          try {
+            const fullRes = await fetch(fullUrl);
+            if (fullRes.ok) {
+              const candidate = await fullRes.blob();
+              if (candidate && candidate.size > 50000) {
+                blob = candidate;
+                usedSourceUrl = fullUrl;
+                downloadedFull = true;
+              }
+            }
+          } catch {}
         }
 
-        if (!streamUrl) throw new Error('No se pudo obtener el audio');
-        const audioRes = await fetch(streamUrl);
-        const blob = await audioRes.blob();
+        // 2. Fallback a previewUrl solo si no está disponible el proxy completo o falló
+        if (!blob) {
+          let streamUrl = (track.streamUrl && !/mzstatic\.com/i.test(track.streamUrl)) ? track.streamUrl : '';
+          if (!streamUrl) streamUrl = await fetchPreviewFallbackUrl(track);
+          if (!streamUrl) throw new Error('No se pudo obtener el audio');
+          const audioRes = await fetch(streamUrl);
+          if (!audioRes.ok) throw new Error('Error descargando audio');
+          blob = await audioRes.blob();
+          usedSourceUrl = streamUrl;
+        }
 
         let driveFileId = existingSaved?.driveFileId || '';
         if ((mode === 'drive' || mode === 'both') && driveAccountEmail) {
@@ -2324,8 +2360,8 @@
           artist: track.artist,
           thumbnail: track.thumbnail,
           duration: track.duration,
-          streamUrl: streamUrl,
-          previewUrl: streamUrl,
+          streamUrl: downloadedFull ? '' : usedSourceUrl,
+          previewUrl: track.previewUrl || '',
           storageMode: mode,
           driveFileId: driveFileId,
           savedAt: Date.now()
@@ -3193,7 +3229,7 @@
           thumbnail: r.artworkUrl100 ? r.artworkUrl100.replace('100x100', '300x300') : '',
           duration: Math.round(r.trackTimeMillis / 1000),
           previewUrl: r.previewUrl,
-          streamUrl: r.previewUrl
+          streamUrl: ''
         }));
         resHeader.textContent = `Resultados para "${trimmed}" (${searchResultsData.length})`;
         renderSearchResults();
@@ -3215,7 +3251,7 @@
           thumbnail: r.artworkUrl100 ? r.artworkUrl100.replace('100x100', '300x300') : '',
           duration: Math.round(r.trackTimeMillis / 1000),
           previewUrl: r.previewUrl,
-          streamUrl: r.previewUrl
+          streamUrl: ''
         }));
         renderHomeView();
       } catch {}
@@ -3471,7 +3507,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.13';
+    const CURRENT_CLIENT_VERSION = '1.5.14';
 
     function initPlaylistsUI() {
       loadPlaylists();
