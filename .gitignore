@@ -7,3 +7,6 @@ SSpotify-Portable.zip
 *.exe
 log.txt
 *.log
+.env
+.env*
+*supabase*
