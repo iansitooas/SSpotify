@@ -1,6 +1,6 @@
 {
   "name": "sspotify-desktop",
-  "version": "1.5.15",
+  "version": "1.5.16",
   "description": "Aplicación de escritorio para descargar música en MP3 (YouTube y Spotify) y reproductor offline",
   "main": "main.js",
   "scripts": {
@@ -8,5 +8,53 @@
   },
   "dependencies": {
     "electron": "^35.0.0"
+  },
+  "build": {
+    "appId": "com.sspotify.desktop",
+    "productName": "SSpotify",
+    "directories": {
+      "output": "dist-win"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "renderer.js",
+      "styles.css",
+      "manifest.json",
+      "mobile.html",
+      "package.json",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "assets",
+        "to": "assets",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "SSpotify-Setup.exe"
+    }
   }
 }

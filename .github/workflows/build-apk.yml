@@ -1,4 +1,4 @@
-name: Compilar APK Android (SSpotify Mobile)
+name: Compilar y Publicar SSpotify (Android + Windows)
 
 on:
   push:
@@ -10,11 +10,11 @@ permissions:
 
 jobs:
   build-apk:
-    name: Compilar SSpotify.apk
+    name: Compilar Android (SSpotify.apk)
     runs-on: ubuntu-latest
 
     steps:
-      - name: Descargar Código (Checkout)
+      - name: Descargar Código
         uses: actions/checkout@v4
 
       - name: Configurar Java 17 (JDK)
@@ -38,53 +38,124 @@ jobs:
           mkdir -p mobile/android/app/src/main/assets/www
           cp -r mobile/www/* mobile/android/app/src/main/assets/www/
 
-      - name: Compilar APK con Gradle (assembleDebug)
+      - name: Compilar APK con Gradle
         run: |
           cd mobile/android
           gradle assembleDebug --no-daemon
 
-      - name: Preparar Archivo APK Final
+      - name: Preparar SSpotify.apk
         run: |
           mkdir -p dist-apk
           APK_PATH=$(find mobile/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            APK_PATH=$(find mobile/android -name "*.apk" | head -n 1)
-          fi
-          echo "APK encontrado en: $APK_PATH"
           cp "$APK_PATH" dist-apk/SSpotify.apk
           ls -lh dist-apk/SSpotify.apk
 
-      - name: Subir Artifact APK
+      - name: Subir Artifact Android
         uses: actions/upload-artifact@v4
         with:
           name: SSpotify-Android-APK
           path: dist-apk/SSpotify.apk
           retention-days: 14
 
-      - name: Publicar Release con Descarga Directa del APK
-        uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/heads/main')
+  build-windows:
+    name: Compilar Windows (SSpotify-Setup.exe)
+    runs-on: windows-latest
+
+    steps:
+      - name: Descargar Código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
         with:
-          tag_name: v1.5.15
-          name: "SSpotify Mobile v1.5.15 (Android APK Oficial)"
-          draft: false
-          prerelease: false
-          body: |
-            ## 📱 SSpotify para Celulares Android (Port 100% Autónomo con Actualizaciones OTA)
+          node-version: '20'
 
-            ¡Ya no necesitas reinstalar el APK cada vez que salga una actualización!
-            Esta versión incluye **Actualizador Automático en Vivo (Over-The-Air)**: instalas este APK **una sola vez**, y cada vez que subamos mejoras a GitHub, la app del celular las descargará y aplicará automáticamente en segundo plano.
+      - name: Instalar dependencias Electron
+        run: npm install --no-audit --no-fund
 
-            ### 🚀 ¿Cómo instalarlo por primera vez?
-            1. En la sección de abajo (*Assets*), haz clic en **`SSpotify.apk`** para descargarlo directamente a tu celular.
-            2. Cuando termine la descarga, abre el archivo en tu celular y selecciona **Instalar**.
-            3. ¡Listo! Abre **SSpotify**. A partir de ahora, todas las futuras actualizaciones se aplican solas sin volver a instalar nada.
+      - name: Descargar yt-dlp.exe y ffmpeg.exe en bin/
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "bin" | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile "bin\yt-dlp.exe"
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "ffmpeg.zip"
+          Expand-Archive -Path "ffmpeg.zip" -DestinationPath "ffmpeg-tmp" -Force
+          $ff = Get-ChildItem -Path "ffmpeg-tmp" -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          Copy-Item $ff.FullName "bin\ffmpeg.exe" -Force
+          Remove-Item -Recurse -Force "ffmpeg.zip", "ffmpeg-tmp"
+          Get-ChildItem "bin" | Select-Object Name, Length
 
-            ### ✨ Novedades v1.5.10:
-            - **Modo Ambos (Celular + Google Drive):** Ahora puedes guardar tus canciones y playlists tanto en la memoria interna del celular (offline sin internet) como respaldadas en Google Drive al mismo tiempo.
-            - **Botón "🔄 Ambos (Cel + Drive)" en Playlists:** Sincroniza cualquier playlist con un solo toque para tenerla localmente y en Google Drive simultáneamente.
-            - **Importación de Playlists en Orden Original:** Pega links de playlists de Spotify y se importan/descargan conservando exactamente el mismo orden de canciones que el enlace original.
-            - **Creación y Gestión de Playlists (Estilo Spotify Original)** + OTA + OAuth 2.0 oficial.
-          files: dist-apk/SSpotify.apk
+      - name: Empaquetar Instalador Windows 1-Clic (NSIS)
+        run: npx --yes electron-builder@25 --win nsis --x64 --publish never
+
+      - name: Verificar Instalador Windows
+        shell: pwsh
+        run: Get-ChildItem "dist-win" -Filter "*.exe" | Select-Object FullName, Length
+
+      - name: Subir Artifact Windows
+        uses: actions/upload-artifact@v4
+        with:
+          name: SSpotify-Windows-Setup
+          path: dist-win/SSpotify-Setup.exe
+          retention-days: 14
+
+  publish-public:
+    name: Publicar Descargas Públicas (Sin Código Fuente)
+    needs: [ build-apk, build-windows ]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar Código Privado (solo para versión y portal)
+        uses: actions/checkout@v4
+
+      - name: Descargar SSpotify.apk
+        uses: actions/download-artifact@v4
+        with:
+          name: SSpotify-Android-APK
+          path: release-assets
+
+      - name: Descargar SSpotify-Setup.exe
+        uses: actions/download-artifact@v4
+        with:
+          name: SSpotify-Windows-Setup
+          path: release-assets
+
+      - name: Publicar en Repo Público de Descargas (SSpotify-App)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUB_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          VER=$(node -e "console.log(require('./package.json').version)")
+          echo "Versión detectada: $VER"
+
+          # 1. Release en repo privado (respaldo)
+          GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh release create "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe \
+            --title "SSpotify v$VER" --notes "Compilación automática Android + Windows v$VER" 2>/dev/null \
+          || GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh release upload "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe --clobber
+
+          # 2. Publicar portal web, OTA y binarios en iansitooas/SSpotify-App (SIN código fuente)
+          if [ -n "$PUB_TOKEN" ]; then
+            git clone "https://x-access-token:${PUB_TOKEN}@github.com/iansitooas/SSpotify-App.git" pub-repo
+            mkdir -p pub-repo/docs/ota
+            cp dist-site/README.md pub-repo/README.md
+            cp dist-site/docs/index.html pub-repo/docs/index.html
+            printf '{"version":"%s"}\n' "$VER" > pub-repo/docs/ota/version.json
+            cp mobile/www/index.html pub-repo/docs/ota/mobile.html
+
+            cd pub-repo
+            git config user.name "SSpotify Bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add README.md docs/index.html docs/ota/version.json docs/ota/mobile.html
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(release): publish SSpotify v$VER download portal & OTA"
+              git push origin main
+            fi
+            cd ..
+
+            GH_TOKEN="$PUB_TOKEN" gh release create "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe \
+              -R iansitooas/SSpotify-App \
+              --title "SSpotify v$VER (Android + Windows)" \
+              --notes "Descarga directa en 1 clic: Android (SSpotify.apk) y Windows (SSpotify-Setup.exe)." 2>/dev/null \
+            || GH_TOKEN="$PUB_TOKEN" gh release upload "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe -R iansitooas/SSpotify-App --clobber
+          else
+            echo "::warning::PUBLISH_TOKEN secret no configurado"
+          fi

@@ -18,23 +18,29 @@ app.commandLine.appendSwitch('disable-breakpad');
 
 let mainWindow;
 
+const IS_PACKAGED = app.isPackaged;
 const APP_ROOT = __dirname;
-const DATA_DIR = path.join(APP_ROOT, 'data');
-const DOWNLOADS_DIR = path.join(APP_ROOT, 'Descargas_MP3');
+const RESOURCES_ROOT = IS_PACKAGED ? process.resourcesPath : APP_ROOT;
+const DATA_DIR = IS_PACKAGED ? path.join(app.getPath('userData'), 'data') : path.join(APP_ROOT, 'data');
+const DOWNLOADS_DIR = IS_PACKAGED ? path.join(os.homedir(), 'Music', 'SSpotify') : path.join(APP_ROOT, 'Descargas_MP3');
 const COVERS_DIR = path.join(DATA_DIR, 'covers');
-const BIN_DIR = path.join(APP_ROOT, 'bin');
+const BIN_DIR = path.join(RESOURCES_ROOT, 'bin');
 const YTDLP_PATH = path.join(BIN_DIR, 'yt-dlp.exe');
 const FFMPEG_PATH = path.join(BIN_DIR, 'ffmpeg.exe');
 const LIBRARY_FILE = path.join(DATA_DIR, 'library.json');
-const ICON_PATH = path.join(APP_ROOT, 'assets', 'icon.ico');
-const DEFAULT_GITHUB_REPO = 'iansitooas/SSpotify';
+const ICON_PATH = fs.existsSync(path.join(RESOURCES_ROOT, 'assets', 'icon.ico'))
+  ? path.join(RESOURCES_ROOT, 'assets', 'icon.ico')
+  : path.join(APP_ROOT, 'assets', 'icon.ico');
+const DEFAULT_GITHUB_REPO = 'iansitooas/SSpotify-App';
+const PUBLIC_OTA_VERSION_URL = 'https://iansitooas.github.io/SSpotify-App/ota/version.json';
+const PUBLIC_WINDOWS_SETUP_URL = 'https://github.com/iansitooas/SSpotify-App/releases/latest/download/SSpotify-Setup.exe';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.sspotify.desktop');
 }
 
 function ensureWindowsShortcuts() {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32' || IS_PACKAGED) return;
   try {
     const startMenuDir = path.join(
       app.getPath('appData'),
@@ -2091,14 +2097,18 @@ function getLocalVersion() {
 }
 
 const RUNNING_APP_VERSION = getLocalVersion();
+let pendingInstallerPath = '';
 
-async function downloadRepoFiles(repo, branch) {
-  const filesToUpdate = ['package.json', 'main.js', 'preload.js', 'index.html', 'renderer.js', 'styles.css'];
-  for (const file of filesToUpdate) {
-    const url = `https://raw.githubusercontent.com/${repo}/${branch}/${file}?t=${Date.now()}`;
-    const buf = await fetchUrlBuffer(url, { 'Cache-Control': 'no-cache' });
-    fs.writeFileSync(path.join(APP_ROOT, file), buf);
+async function downloadDesktopUpdate() {
+  if (!IS_PACKAGED) return false;
+  const targetExe = path.join(os.tmpdir(), `SSpotify-Setup-${Date.now()}.exe`);
+  const buf = await fetchUrlBuffer(PUBLIC_WINDOWS_SETUP_URL, { 'Cache-Control': 'no-cache' });
+  if (buf && buf.length > 1024 * 1024) {
+    fs.writeFileSync(targetExe, buf);
+    pendingInstallerPath = targetExe;
+    return true;
   }
+  return false;
 }
 
 ipcMain.handle('updater:getInfo', async () => {
@@ -2119,14 +2129,13 @@ ipcMain.handle('updater:check', async () => {
   const diskVersion = getLocalVersion();
 
   try {
-    const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/package.json?t=${Date.now()}`;
+    const rawUrl = `${PUBLIC_OTA_VERSION_URL}?t=${Date.now()}`;
     const buf = await fetchUrlBuffer(rawUrl, { 'Cache-Control': 'no-cache' });
     const remotePkg = JSON.parse(buf.toString('utf8'));
     const remoteVersion = remotePkg.version || '1.0.0';
     const hasUpdate = remoteVersion !== localVersion;
-    if (hasUpdate) {
-      // Descargar automáticamente la actualización
-      await downloadRepoFiles(repo, branch);
+    if (hasUpdate && IS_PACKAGED && !pendingInstallerPath) {
+      await downloadDesktopUpdate().catch(() => {});
     }
     return {
       ok: true,
@@ -2155,11 +2164,13 @@ ipcMain.handle('updater:check', async () => {
 });
 
 ipcMain.handle('updater:apply', async () => {
-  const lib = loadLibrary();
-  const repo = normalizeGithubRepo(lib.settings?.githubRepo);
-  const branch = lib.settings?.githubBranch || 'main';
   try {
-    await downloadRepoFiles(repo, branch);
+    if (IS_PACKAGED) {
+      if (!pendingInstallerPath || !fs.existsSync(pendingInstallerPath)) {
+        await downloadDesktopUpdate();
+      }
+      return { ok: Boolean(pendingInstallerPath) };
+    }
     return { ok: true, newVersion: getLocalVersion() };
   } catch (err) {
     return { ok: false, error: `Error al descargar actualización: ${err.message}` };
@@ -2168,6 +2179,16 @@ ipcMain.handle('updater:apply', async () => {
 
 ipcMain.handle('updater:restartApp', async () => {
   setTimeout(() => {
+    if (pendingInstallerPath && fs.existsSync(pendingInstallerPath)) {
+      try {
+        spawn(pendingInstallerPath, ['/S'], { detached: true, stdio: 'ignore' }).unref();
+        app.exit(0);
+        return;
+      } catch {}
+    }
+    if (IS_PACKAGED) {
+      shell.openExternal('https://iansitooas.github.io/SSpotify-App/').catch(() => {});
+    }
     app.relaunch();
     app.exit(0);
   }, 150);

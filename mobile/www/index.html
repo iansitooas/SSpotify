@@ -3542,7 +3542,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.15';
+    const CURRENT_CLIENT_VERSION = '1.5.16';
 
     function initPlaylistsUI() {
       loadPlaylists();
@@ -3746,7 +3746,7 @@
 
     async function checkWebOtaUpdate(manual) {
       try {
-        const res = await fetch('https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json?t=' + Date.now());
+        const res = await fetch('https://iansitooas.github.io/SSpotify-App/ota/version.json?t=' + Date.now());
         if (!res.ok) throw new Error();
         const pkg = await res.json();
         const remoteVersion = pkg.version || CURRENT_CLIENT_VERSION;

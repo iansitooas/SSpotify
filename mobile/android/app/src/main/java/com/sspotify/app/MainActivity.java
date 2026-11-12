@@ -45,12 +45,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.15";
+    private static final String DEFAULT_VERSION = "1.5.16";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
-    private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
-    private static final String GITHUB_INDEX_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/mobile/www/index.html";
+    private static final String GITHUB_PKG_URL = "https://iansitooas.github.io/SSpotify-App/ota/version.json";
+    private static final String GITHUB_INDEX_URL = "https://iansitooas.github.io/SSpotify-App/ota/mobile.html";
 
     // Google Drive OAuth 2.0 Oficial
     private static final String GOOGLE_CLIENT_ID = "202264815644.apps.googleusercontent.com";
