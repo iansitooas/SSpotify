@@ -57,7 +57,7 @@ jobs:
       - name: Preparar Archivo APK Final
         run: |
           mkdir -p dist-apk
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist-apk/SSpotify.apk
+          find mobile/android -name "*.apk" -exec cp {} dist-apk/SSpotify.apk \;
           ls -lh dist-apk/
 
       - name: Subir Artifact de APK a GitHub Actions
