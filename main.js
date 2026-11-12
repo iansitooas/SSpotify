@@ -7,10 +7,14 @@ const https = require('https');
 const zlib = require('zlib');
 const { spawn, exec } = require('child_process');
 
-// Optimizaciones de bajo consumo de RAM y GPU para Chromium/Electron
+// Optimizaciones de alto rendimiento y bajo consumo de RAM y GPU para Chromium/Electron
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=192');
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
 app.commandLine.appendSwitch('renderer-process-limit', '2');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-breakpad');
 
 let mainWindow;
 
@@ -1626,10 +1630,135 @@ function registerMediaGlobalShortcuts() {
   });
 }
 
+let mobileServer = null;
+const MOBILE_PORT = 4848;
+
+function getLocalIpAddress() {
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name]) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return 'localhost';
+}
+
+function startMobileCompanionServer() {
+  if (mobileServer) return;
+  try {
+    mobileServer = http.createServer((req, res) => {
+      const parsedUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const pathname = parsedUrl.pathname;
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
+      if (pathname === '/api/library') {
+        const lib = loadLibrary();
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(lib));
+        return;
+      }
+
+      if (pathname.startsWith('/stream/')) {
+        const trackId = pathname.replace('/stream/', '');
+        const lib = loadLibrary();
+        const trk = lib.tracks?.find((t) => t.id === trackId);
+        if (!trk || !trk.filePath || !fs.existsSync(trk.filePath)) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end('Audio no encontrado o solo disponible en la nube');
+          return;
+        }
+
+        const stat = fs.statSync(trk.filePath);
+        const totalSize = stat.size;
+        const range = req.headers.range;
+
+        if (range) {
+          const parts = range.replace(/bytes=/, '').split('-');
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
+          const chunkSize = end - start + 1;
+          const fileStream = fs.createReadStream(trk.filePath, { start, end });
+          res.writeHead(206, {
+            'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': chunkSize,
+            'Content-Type': 'audio/mpeg'
+          });
+          fileStream.pipe(res);
+        } else {
+          res.writeHead(200, {
+            'Content-Length': totalSize,
+            'Content-Type': 'audio/mpeg',
+            'Accept-Ranges': 'bytes'
+          });
+          fs.createReadStream(trk.filePath).pipe(res);
+        }
+        return;
+      }
+
+      if (pathname.startsWith('/cover/')) {
+        const coverName = path.basename(pathname);
+        const coverPath = path.join(COVERS_DIR, coverName);
+        if (fs.existsSync(coverPath)) {
+          res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+          fs.createReadStream(coverPath).pipe(res);
+          return;
+        }
+      }
+
+      if (pathname === '/manifest.json') {
+        const manifestPath = path.join(APP_ROOT, 'manifest.json');
+        if (fs.existsSync(manifestPath)) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          fs.createReadStream(manifestPath).pipe(res);
+          return;
+        }
+      }
+
+      if (pathname.startsWith('/assets/')) {
+        const assetPath = path.join(APP_ROOT, pathname);
+        if (fs.existsSync(assetPath)) {
+          res.writeHead(200);
+          fs.createReadStream(assetPath).pipe(res);
+          return;
+        }
+      }
+
+      const mobileHtmlPath = path.join(APP_ROOT, 'mobile.html');
+      if (fs.existsSync(mobileHtmlPath)) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        fs.createReadStream(mobileHtmlPath).pipe(res);
+        return;
+      }
+
+      res.writeHead(404);
+      res.end('Página no encontrada');
+    });
+
+    mobileServer.listen(MOBILE_PORT, '0.0.0.0', () => {
+      console.log(`[Mobile Server] Disponible en http://${getLocalIpAddress()}:${MOBILE_PORT}`);
+    });
+  } catch (err) {
+    console.warn('[Mobile Server] Error al inicializar:', err);
+  }
+}
+
 app.whenReady().then(() => {
   ensureWindowsShortcuts();
   createWindow();
   registerMediaGlobalShortcuts();
+  startMobileCompanionServer();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1640,6 +1769,9 @@ app.on('will-quit', () => {
   try {
     globalShortcut.unregisterAll();
   } catch {}
+  try {
+    if (mobileServer) mobileServer.close();
+  } catch {}
 });
 
 app.on('window-all-closed', () => {
@@ -1647,6 +1779,16 @@ app.on('window-all-closed', () => {
 });
 
 // ==================== IPC HANDLERS ====================
+
+ipcMain.handle('mobile:getInfo', async () => {
+  const ip = getLocalIpAddress();
+  return {
+    ok: true,
+    ip,
+    port: MOBILE_PORT,
+    url: `http://${ip}:${MOBILE_PORT}`
+  };
+});
 
 ipcMain.handle('library:get', async () => {
   return loadLibrary();

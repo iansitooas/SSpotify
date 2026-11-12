@@ -324,13 +324,17 @@ function findMatchingLocalTrack(item) {
 }
 
 function getVisibleTracks() {
-  let list = library.tracks || [];
+  let list = [];
   if (currentFilterPlaylistId) {
-    const pl = library.playlists.find((p) => p.id === currentFilterPlaylistId);
-    if (pl) {
-      const idSet = new Set(pl.trackIds);
-      list = list.filter((t) => idSet.has(t.id));
+    const pl = (library.playlists || []).find((p) => p.id === currentFilterPlaylistId);
+    if (pl && Array.isArray(pl.trackIds)) {
+      const trackMap = new Map((library.tracks || []).map((t) => [t.id, t]));
+      list = pl.trackIds.map((id) => trackMap.get(id)).filter(Boolean);
+    } else {
+      list = [];
     }
+  } else {
+    list = [...(library.tracks || [])];
   }
   if (searchQueryFilter.trim()) {
     const q = searchQueryFilter.toLowerCase();
@@ -402,30 +406,43 @@ let draggedRowIdx = null;
 
 async function moveTrackPosition(fromIdx, toIdx) {
   if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
-  if (!cachedVisibleTracks || fromIdx >= cachedVisibleTracks.length || toIdx >= cachedVisibleTracks.length) return;
+  const visible = getVisibleTracks();
+  if (fromIdx >= visible.length || toIdx >= visible.length) return;
 
   if (currentFilterPlaylistId) {
-    const pl = library.playlists.find((p) => p.id === currentFilterPlaylistId);
+    const pl = (library.playlists || []).find((p) => p.id === currentFilterPlaylistId);
     if (!pl || !Array.isArray(pl.trackIds)) return;
     const [moved] = pl.trackIds.splice(fromIdx, 1);
     pl.trackIds.splice(toIdx, 0, moved);
     renderTracksTable();
-    library = await window.soundVault.reorderPlaylistTracks({
-      playlistId: currentFilterPlaylistId,
-      fromIndex: fromIdx,
-      toIndex: toIdx
-    });
-    showToast(`Canción movida a la posición ${toIdx + 1}`);
+    try {
+      const updatedLib = await window.soundVault.reorderPlaylistTracks({
+        playlistId: currentFilterPlaylistId,
+        fromIndex: fromIdx,
+        toIndex: toIdx
+      });
+      if (updatedLib) {
+        library = updatedLib;
+        renderTracksTable();
+      }
+    } catch {}
+    showToast(`Posición actualizada (${toIdx + 1})`);
   } else if (!searchQueryFilter.trim()) {
     if (!Array.isArray(library.tracks)) return;
     const [moved] = library.tracks.splice(fromIdx, 1);
     library.tracks.splice(toIdx, 0, moved);
     renderTracksTable();
-    library = await window.soundVault.reorderLibraryTracks({
-      fromIndex: fromIdx,
-      toIndex: toIdx
-    });
-    showToast(`Canción movida a la posición ${toIdx + 1}`);
+    try {
+      const updatedLib = await window.soundVault.reorderLibraryTracks({
+        fromIndex: fromIdx,
+        toIndex: toIdx
+      });
+      if (updatedLib) {
+        library = updatedLib;
+        renderTracksTable();
+      }
+    } catch {}
+    showToast(`Posición actualizada (${toIdx + 1})`);
   } else {
     showToast('Para cambiar el orden, borra primero la búsqueda de texto');
   }
@@ -499,10 +516,24 @@ function renderTracksTable() {
     row.setAttribute('draggable', 'true');
 
     row.addEventListener('dragstart', (e) => {
+      if (e.target.closest('button') || e.target.closest('select') || e.target.closest('input')) {
+        e.preventDefault();
+        return;
+      }
       draggedRowIdx = idx;
       row.classList.add('dragging');
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData('text/plain', String(idx));
+    });
+
+    row.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openContextMenu(e.clientX, e.clientY, {
+        title: track.title,
+        artist: track.artist,
+        trackId: track.id,
+        localTrack: track
+      });
     });
 
     row.addEventListener('dragend', () => {
@@ -1705,6 +1736,17 @@ function renderAnalyzedItems() {
   topResultCard.onclick = () => {
     handlePlayOrDownloadSearchResult(top);
   };
+  topResultCard.oncontextmenu = (e) => {
+    e.preventDefault();
+    const currentMatch = findMatchingLocalTrack(top);
+    openContextMenu(e.clientX, e.clientY, {
+      title: top.title,
+      artist: top.artist,
+      trackId: currentMatch ? currentMatch.id : null,
+      localTrack: currentMatch,
+      searchItem: top
+    });
+  };
 
   const frag = document.createDocumentFragment();
   analyzedItems.forEach((item, idx) => {
@@ -1729,6 +1771,7 @@ function renderAnalyzedItems() {
       </div>
       <div class="analyzed-item-right">
         ${item.duration ? `<span class="analyzed-duration">${formatDuration(item.duration)}</span>` : ''}
+        ${localMatch ? `<button class="quick-single-del-btn" title="Eliminar canción del equipo">🗑️</button>` : ''}
         <button class="quick-single-dl-btn ${localMatch ? 'saved' : ''}">
           ${localMatch ? '▶ Guardada' : (library.settings?.storageMode === 'drive' ? '☁️ Drive' : '↓ MP3')}
         </button>
@@ -1741,6 +1784,26 @@ function renderAnalyzedItems() {
 
     div.querySelector('.analyzed-thumb-wrap').addEventListener('click', () => {
       handlePlayOrDownloadSearchResult(item);
+    });
+
+    const quickDelBtn = div.querySelector('.quick-single-del-btn');
+    if (quickDelBtn && localMatch) {
+      quickDelBtn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await deleteLocalTrackFlow(localMatch);
+      });
+    }
+
+    div.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const currentMatch = findMatchingLocalTrack(item);
+      openContextMenu(e.clientX, e.clientY, {
+        title: item.title,
+        artist: item.artist,
+        trackId: currentMatch ? currentMatch.id : null,
+        localTrack: currentMatch,
+        searchItem: item
+      });
     });
 
     div.querySelector('.quick-single-dl-btn').addEventListener('click', () => {
@@ -2236,6 +2299,179 @@ document.getElementById('btnSaveDriveSettings')?.addEventListener('click', async
   } else {
     showToast('💾 Almacenamiento Local en PC activado (Modo Offline)');
   }
+});
+
+// ==================== MENU CONTEXTUAL CLIC DERECHO & BORRADO RÁPIDO ====================
+const customContextMenu = document.getElementById('customContextMenu');
+const ctxTrackTitle = document.getElementById('ctxTrackTitle');
+const ctxTrackArtist = document.getElementById('ctxTrackArtist');
+const ctxActionPlay = document.getElementById('ctxActionPlay');
+const ctxActionFolder = document.getElementById('ctxActionFolder');
+const ctxActionDrive = document.getElementById('ctxActionDrive');
+const ctxActionDriveText = document.getElementById('ctxActionDriveText');
+const ctxActionDelete = document.getElementById('ctxActionDelete');
+
+let contextMenuTarget = null;
+
+function openContextMenu(x, y, data) {
+  if (!customContextMenu) return;
+  contextMenuTarget = data;
+  if (ctxTrackTitle) ctxTrackTitle.textContent = data.title || 'Canción';
+  if (ctxTrackArtist) ctxTrackArtist.textContent = data.artist || 'SSpotify';
+
+  if (data.localTrack) {
+    if (ctxActionFolder) ctxActionFolder.style.display = data.localTrack.filePath ? 'flex' : 'none';
+    if (ctxActionDrive) {
+      ctxActionDrive.style.display = 'flex';
+      if (ctxActionDriveText) {
+        ctxActionDriveText.textContent = data.localTrack.storageMode === 'drive' ? 'Descargar localmente' : 'Mover a Google Drive';
+      }
+    }
+    if (ctxActionDelete) ctxActionDelete.style.display = 'flex';
+  } else {
+    if (ctxActionFolder) ctxActionFolder.style.display = 'none';
+    if (ctxActionDrive) ctxActionDrive.style.display = 'none';
+    if (ctxActionDelete) ctxActionDelete.style.display = 'none';
+  }
+
+  customContextMenu.classList.remove('hidden');
+  const menuWidth = 230;
+  const menuHeight = 220;
+  const posX = Math.min(x, window.innerWidth - menuWidth - 10);
+  const posY = Math.min(y, window.innerHeight - menuHeight - 10);
+  customContextMenu.style.left = `${Math.max(10, posX)}px`;
+  customContextMenu.style.top = `${Math.max(10, posY)}px`;
+}
+
+function closeContextMenu() {
+  if (customContextMenu) customContextMenu.classList.add('hidden');
+  contextMenuTarget = null;
+}
+
+window.addEventListener('click', (e) => {
+  if (customContextMenu && !customContextMenu.contains(e.target)) {
+    closeContextMenu();
+  }
+});
+window.addEventListener('scroll', closeContextMenu, true);
+window.addEventListener('resize', closeContextMenu);
+
+ctxActionPlay?.addEventListener('click', () => {
+  if (!contextMenuTarget) return;
+  if (contextMenuTarget.localTrack) {
+    const list = getVisibleTracks();
+    const idx = list.findIndex((t) => t.id === contextMenuTarget.localTrack.id);
+    if (idx !== -1) {
+      startPlaybackFromList(list, idx);
+    } else {
+      startPlaybackFromList([contextMenuTarget.localTrack], 0);
+    }
+  } else if (contextMenuTarget.searchItem) {
+    handlePlayOrDownloadSearchResult(contextMenuTarget.searchItem);
+  }
+  closeContextMenu();
+});
+
+ctxActionFolder?.addEventListener('click', () => {
+  if (contextMenuTarget?.localTrack?.filePath) {
+    window.soundVault.showInExplorer(contextMenuTarget.localTrack.filePath);
+  }
+  closeContextMenu();
+});
+
+ctxActionDrive?.addEventListener('click', async () => {
+  if (!contextMenuTarget?.localTrack) return;
+  const trk = contextMenuTarget.localTrack;
+  closeContextMenu();
+  if (trk.storageMode === 'drive') {
+    showToast(`💾 Descargando "${trk.title}" localmente...`);
+    triggerBatchDownload([
+      {
+        title: trk.title,
+        artist: trk.artist,
+        duration: trk.duration || 0,
+        url: trk.sourceUrl || '',
+        searchQuery: trk.searchQuery || `${trk.artist} - ${trk.title} audio`,
+        thumbnail: trk.coverPath || ''
+      }
+    ], 'local');
+  } else {
+    if (!library.settings?.driveAccountName) {
+      showToast('⚠️ Primero conecta tu cuenta de Google Drive.');
+      openDriveSettingsModal(true);
+      return;
+    }
+    const res = await window.soundVault.freeLocalSpace({ trackId: trk.id });
+    if (res.ok && res.library) {
+      library = res.library;
+      renderAll();
+      showToast(`☁️ "${trk.title}" movida a Google Drive (${res.freedMB} MB liberados)`);
+    }
+  }
+});
+
+ctxActionDelete?.addEventListener('click', async () => {
+  if (!contextMenuTarget?.localTrack) return;
+  const trk = contextMenuTarget.localTrack;
+  closeContextMenu();
+  await deleteLocalTrackFlow(trk);
+});
+
+async function deleteLocalTrackFlow(track) {
+  if (!track || !track.id) return;
+  const trackTitle = track.title;
+  const currentPlaying = playbackQueue[currentQueueIndex];
+  if (currentPlaying && currentPlaying.id === track.id) {
+    if (playbackQueue.length > 1) {
+      playNext();
+    } else {
+      try {
+        audio.pause();
+        audio.src = '';
+      } catch {}
+      npTitle.textContent = 'Selecciona una canción';
+      npArtist.textContent = 'SSpotify';
+      npCover.innerHTML = '<span>♫</span>';
+    }
+  }
+
+  library = await window.soundVault.deleteTrack({
+    trackId: track.id,
+    deleteFile: true
+  });
+
+  renderAll();
+  if (analyzedItems && analyzedItems.length) {
+    renderAnalyzedItems();
+  }
+  showToast(`🗑️ "${trackTitle}" eliminada del equipo.`);
+}
+
+// ==================== MODAL PORT A CELULAR (COMPANION WI-FI) ====================
+const btnOpenMobileModal = document.getElementById('btnOpenMobileModal');
+const modalMobile = document.getElementById('modalMobile');
+const btnCloseMobileModal = document.getElementById('btnCloseMobileModal');
+const mobileQrImg = document.getElementById('mobileQrImg');
+const mobileDirectUrl = document.getElementById('mobileDirectUrl');
+
+btnOpenMobileModal?.addEventListener('click', async () => {
+  try {
+    const info = await window.soundVault.getMobileInfo();
+    if (info && info.url) {
+      if (mobileDirectUrl) {
+        mobileDirectUrl.textContent = info.url;
+        mobileDirectUrl.href = info.url;
+      }
+      if (mobileQrImg) {
+        mobileQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(info.url)}`;
+      }
+    }
+  } catch {}
+  modalMobile?.classList.remove('hidden');
+});
+
+btnCloseMobileModal?.addEventListener('click', () => {
+  modalMobile?.classList.add('hidden');
 });
 
 // Inicializar tema, biblioteca y buscador de actualizaciones al arrancar

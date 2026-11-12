@@ -128,6 +128,15 @@
               <span id="jamBtnLabel">Jam</span>
             </button>
 
+            <!-- PORT A CELULAR / MOBILE APP BUTTON -->
+            <button class="sp-pill-outline mobile-top-btn" id="btnOpenMobileModal" title="Conectar celular para escuchar tus canciones por Wi-Fi">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+                <line x1="12" y1="18" x2="12.01" y2="18"></line>
+              </svg>
+              <span>📱 Celular</span>
+            </button>
+
             <!-- THEME COLOR PICKER -->
             <div class="theme-picker-wrap">
               <button class="sp-icon-circle" id="btnThemeToggle" title="Cambiar color del tema">
@@ -702,6 +711,71 @@
         <button type="button" class="sp-btn-green" id="btnSaveDriveSettings">Guardar preferencia</button>
       </div>
     </div>
+  </div>
+
+  <!-- MODAL: PORT A CELULAR (COMPANION APP WI-FI) -->
+  <div id="modalMobile" class="modal-backdrop hidden">
+    <div class="modal-box" style="width: 440px; text-align: center;">
+      <div style="font-size: 32px; margin-bottom: 6px;">📱</div>
+      <h3 style="margin-bottom: 6px;">SSpotify en tu Celular</h3>
+      <p style="color: var(--sp-subdued); font-size: 13px; line-height: 1.45; margin-bottom: 16px;">
+        Conecta tu celular al <strong>mismo Wi-Fi</strong> de esta PC. Podrás escuchar todas tus canciones descargadas y controlar la música desde tu cama o sillón sin gastar datos.
+      </p>
+
+      <div style="background: #ffffff; padding: 14px; border-radius: 12px; display: inline-block; margin-bottom: 14px;">
+        <img id="mobileQrImg" src="" alt="Código QR" style="width: 180px; height: 180px; display: block;" />
+      </div>
+
+      <div style="background: rgba(255,255,255,0.06); border: 1px solid var(--sp-border); border-radius: 8px; padding: 10px 14px; margin-bottom: 18px;">
+        <div style="font-size: 11px; color: var(--sp-subdued); margin-bottom: 2px;">Enlace directo en tu navegador móvil:</div>
+        <a id="mobileDirectUrl" href="#" target="_blank" style="color: var(--sp-accent); font-weight: 700; font-size: 14px; text-decoration: none;">http://localhost:4848</a>
+      </div>
+
+      <div style="background: rgba(29, 185, 84, 0.1); border: 1px solid rgba(29, 185, 84, 0.3); border-radius: 8px; padding: 10px; font-size: 12px; color: #d1fae5; text-align: left; margin-bottom: 16px;">
+        💡 <strong>Tip para tenerlo como App:</strong> En Safari (iPhone) toca <em>"Compartir → Agregar a inicio"</em> o en Chrome (Android) toca <em>"Instalar aplicación"</em>.
+      </div>
+
+      <div class="modal-actions" style="justify-content: center;">
+        <button type="button" class="sp-btn-green" id="btnCloseMobileModal">Listo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MENU CONTEXTUAL CLIC DERECHO (ESTILO SPOTIFY) -->
+  <div id="customContextMenu" class="sp-context-menu hidden">
+    <div class="sp-ctx-header">
+      <div class="sp-ctx-title" id="ctxTrackTitle">Canción</div>
+      <div class="sp-ctx-artist" id="ctxTrackArtist">Artista</div>
+    </div>
+    <div class="sp-ctx-divider"></div>
+    <button class="sp-ctx-item" id="ctxActionPlay">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+        <polygon points="6 4 20 12 6 20 6 4"></polygon>
+      </svg>
+      <span>Reproducir</span>
+    </button>
+    <button class="sp-ctx-item" id="ctxActionFolder">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+      </svg>
+      <span>Mostrar en carpeta</span>
+    </button>
+    <button class="sp-ctx-item" id="ctxActionDrive">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+      </svg>
+      <span id="ctxActionDriveText">Mover a Google Drive</span>
+    </button>
+    <div class="sp-ctx-divider"></div>
+    <button class="sp-ctx-item danger" id="ctxActionDelete">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+        <polyline points="3 6 5 6 21 6"></polyline>
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+        <path d="M10 11v6"></path>
+        <path d="M14 11v6"></path>
+      </svg>
+      <span>Eliminar canción del equipo</span>
+    </button>
   </div>
 
   <!-- TOAST NOTIFICATION -->
