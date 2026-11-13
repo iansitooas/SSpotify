@@ -7,10 +7,15 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.MediaCodec;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.util.Base64;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -42,6 +47,7 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -55,7 +61,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.22";
+    private static final String DEFAULT_VERSION = "1.5.23";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -79,6 +85,8 @@ public class MainActivity extends AppCompatActivity {
     private volatile File pendingApkFile = null;
     private volatile String pendingApkVersion = "";
     private volatile boolean apkDownloadInProgress = false;
+    private volatile long activeNativePlaySeq = 0L;
+    private final Map<String, float[]> loudnessParamCache = new ConcurrentHashMap<>();
 
     public static void dispatchMediaActionToWeb(final String action, final long value) {
         MainActivity inst = activeInstance;
@@ -87,6 +95,19 @@ public class MainActivity extends AppCompatActivity {
             if (inst.webView == null) return;
             String safeAction = action.replace("'", "");
             String js = "if (window.__sspotifyMediaAction) window.__sspotifyMediaAction('" + safeAction + "', " + value + ");";
+            inst.webView.evaluateJavascript(js, null);
+        });
+    }
+
+    public static void dispatchPlaybackStateToWeb(final long seq, final boolean isPlaying, final long posMs, final long durMs, final String state, final String error) {
+        MainActivity inst = activeInstance;
+        if (inst == null || inst.webView == null) return;
+        inst.runOnUiThread(() -> {
+            if (inst.webView == null) return;
+            String safeState = (state == null ? "" : state).replace("'", "");
+            String safeErr = (error == null ? "" : error).replace("\\", "\\\\").replace("'", "\\'").replace("\n", " ");
+            String js = "if (window.__sspotifyNativePlayerState) window.__sspotifyNativePlayerState("
+                    + seq + "," + isPlaying + "," + posMs + "," + durMs + ",'" + safeState + "','" + safeErr + "');";
             inst.webView.evaluateJavascript(js, null);
         });
     }
@@ -286,6 +307,134 @@ public class MainActivity extends AppCompatActivity {
             try {
                 stopService(new Intent(MainActivity.this, MediaPlaybackService.class));
             } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public boolean nativeHasCachedOfflineFile(String trackKey) {
+            try {
+                File f = getOfflineFileForKey(trackKey);
+                return f != null && f.exists() && f.length() > 8192L;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public boolean nativeWriteOfflineChunk(String trackKey, String base64Chunk, boolean reset) {
+            try {
+                File dir = new File(getCacheDir(), "offline_cache");
+                if (!dir.exists()) dir.mkdirs();
+                String safeName = Integer.toHexString((trackKey == null ? "" : trackKey).hashCode()) + ".m4a";
+                File outFile = new File(dir, safeName);
+                if (reset && outFile.exists()) outFile.delete();
+                byte[] bytes = Base64.decode(base64Chunk, Base64.DEFAULT);
+                FileOutputStream fos = new FileOutputStream(outFile, !reset);
+                fos.write(bytes);
+                fos.close();
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void nativePlayOfflineTrack(final long seq, final String trackKey, final String title, final String artist, final String artUrl, final boolean normEnabled) {
+            activeNativePlaySeq = seq;
+            new Thread(() -> {
+                File offlineFile = getOfflineFileForKey(trackKey);
+                if (offlineFile == null || !offlineFile.exists() || offlineFile.length() <= 8192L) {
+                    dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Archivo offline no encontrado");
+                    return;
+                }
+                remuxDashToStandardM4a(offlineFile);
+                float[] norm = measureFileLoudnessParams(offlineFile, "off:" + trackKey);
+                if (seq != activeNativePlaySeq) return;
+                sendPlayFileIntentToService(seq, offlineFile.getAbsolutePath(), "", title, artist, artUrl, norm[0], (int) norm[1], normEnabled);
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void nativePlayTrack(final long seq, final String videoId, final String query, final String fallbackUrl, final String driveFileId, final String title, final String artist, final String artUrl, final boolean normEnabled) {
+            activeNativePlaySeq = seq;
+            new Thread(() -> {
+                try {
+                    String cacheKey = (videoId != null && !videoId.isEmpty())
+                            ? ("v:" + videoId)
+                            : ((driveFileId != null && !driveFileId.isEmpty())
+                                    ? ("d:" + driveFileId)
+                                    : ("q:" + (query == null ? "" : query.trim().toLowerCase())));
+
+                    File localFile = getExistingLocalCacheFile(cacheKey);
+
+                    if (localFile == null && driveFileId != null && !driveFileId.isEmpty()) {
+                        String bearer = getGoogleDriveToken();
+                        if (!bearer.isEmpty()) {
+                            String driveUrl = "https://www.googleapis.com/drive/v3/files/" + Uri.encode(driveFileId) + "?alt=media";
+                            localFile = downloadDirectUrlToCacheFile(driveUrl, cacheKey, bearer, true);
+                        }
+                    }
+
+                    if (localFile == null) {
+                        ResolvedAudio resolved = resolveOrGetCachedAudio(videoId, query);
+                        if (seq != activeNativePlaySeq) return;
+                        if (resolved != null) {
+                            localFile = downloadFullAudioToCacheFile(resolved, cacheKey);
+                        }
+                    }
+
+                    if (seq != activeNativePlaySeq) return;
+
+                    if (localFile != null && localFile.exists() && localFile.length() > 8192L) {
+                        remuxDashToStandardM4a(localFile);
+                        float[] norm = measureFileLoudnessParams(localFile, cacheKey);
+                        if (seq != activeNativePlaySeq) return;
+                        sendPlayFileIntentToService(seq, localFile.getAbsolutePath(), "", title, artist, artUrl, norm[0], (int) norm[1], normEnabled);
+                        return;
+                    }
+
+                    if (fallbackUrl != null && !fallbackUrl.isEmpty()) {
+                        sendPlayFileIntentToService(seq, "", fallbackUrl, title, artist, artUrl, 0.78f, 0, normEnabled);
+                        return;
+                    }
+
+                    String err = lastFullAudioError.isEmpty() ? "No se pudo obtener el audio completo" : lastFullAudioError;
+                    dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", err);
+                } catch (Exception e) {
+                    if (seq == activeNativePlaySeq) {
+                        dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Error de audio: " + e.getMessage());
+                    }
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void nativePause() {
+            Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_NATIVE_PAUSE);
+            try { startService(intent); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void nativeResume() {
+            Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_NATIVE_RESUME);
+            try { startService(intent); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void nativeSeekTo(long posMs) {
+            Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_NATIVE_SEEK);
+            intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, Math.max(0L, posMs));
+            try { startService(intent); } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void nativeSetLoudnessNorm(boolean enabled) {
+            Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_SET_NORM);
+            intent.putExtra(MediaPlaybackService.EXTRA_NORM_ENABLED, enabled);
+            try { startService(intent); } catch (Exception ignored) {}
         }
 
         @JavascriptInterface
@@ -1094,6 +1243,303 @@ public class MainActivity extends AppCompatActivity {
             return new ResolvedAudio(authUrl, "audio/mp4", 0L, CHROME_UA, "https://www.jiosaavn.com/");
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    private File getOfflineFileForKey(String trackKey) {
+        if (trackKey == null || trackKey.isEmpty()) return null;
+        File dir = new File(getCacheDir(), "offline_cache");
+        return new File(dir, Integer.toHexString(trackKey.hashCode()) + ".m4a");
+    }
+
+    private File getExistingLocalCacheFile(String cacheKey) {
+        try {
+            File dir = new File(getCacheDir(), "fullaudio_cache");
+            File f = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".m4a");
+            if (f.exists() && f.length() > 50000L) return f;
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private File downloadDirectUrlToCacheFile(String urlStr, String cacheKey, String bearerToken, boolean allowBearerRefresh) {
+        Object lock = cacheKeyLocks.computeIfAbsent(cacheKey, k -> new Object());
+        synchronized (lock) {
+            try {
+                File dir = new File(getCacheDir(), "fullaudio_cache");
+                if (!dir.exists()) dir.mkdirs();
+                File outFile = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".m4a");
+                if (outFile.exists() && outFile.length() > 50000L) return outFile;
+
+                File tmpFile = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".dl.tmp");
+                String token = bearerToken == null ? "" : bearerToken;
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    HttpURLConnection conn = null;
+                    try {
+                        conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setRequestProperty("User-Agent", CHROME_UA);
+                        if (!token.isEmpty()) conn.setRequestProperty("Authorization", "Bearer " + token);
+                        conn.setConnectTimeout(15000);
+                        conn.setReadTimeout(20000);
+                        int code = conn.getResponseCode();
+                        if (code == 401 && allowBearerRefresh && attempt == 0) {
+                            String refreshed = refreshGoogleAccessTokenNative();
+                            if (!refreshed.isEmpty()) {
+                                token = refreshed;
+                                conn.disconnect();
+                                continue;
+                            }
+                        }
+                        if (code >= 400) {
+                            lastFullAudioError = "Download HTTP " + code;
+                            return null;
+                        }
+                        InputStream is = conn.getInputStream();
+                        FileOutputStream fos = new FileOutputStream(tmpFile);
+                        byte[] buf = new byte[32768];
+                        int n;
+                        long total = 0L;
+                        while ((n = is.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                            total += n;
+                        }
+                        fos.flush();
+                        fos.close();
+                        is.close();
+                        if (total > 8192L) {
+                            if (outFile.exists()) outFile.delete();
+                            if (tmpFile.renameTo(outFile)) return outFile;
+                            return tmpFile;
+                        }
+                        tmpFile.delete();
+                        return null;
+                    } finally {
+                        if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
+                }
+            } catch (Exception e) {
+                lastFullAudioError = "DL err: " + e.getMessage();
+            }
+            return null;
+        }
+    }
+
+    // Remuxa MP4 fragmentado (ftypdash de YouTube) a .m4a estándar progresivo sin recodificar (~30-80ms)
+    // para que MediaPlayer en cualquier Android reproduzca y salte de segundo sin detenerse.
+    private void remuxDashToStandardM4a(File file) {
+        if (file == null || !file.exists() || file.length() < 50000L) return;
+        File tmpStd = new File(file.getParentFile(), file.getName() + ".std.tmp");
+        MediaExtractor extractor = null;
+        MediaMuxer muxer = null;
+        boolean muxerStarted = false;
+        try {
+            byte[] head = new byte[12];
+            try (FileInputStream fis = new FileInputStream(file)) {
+                if (fis.read(head) < 12) return;
+            }
+            String brand = new String(head, 4, 8, StandardCharsets.US_ASCII);
+            if (!"ftypdash".equals(brand)) return;
+
+            extractor = new MediaExtractor();
+            extractor.setDataSource(file.getAbsolutePath());
+            int audioTrackIdx = -1;
+            MediaFormat audioFormat = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat fmt = extractor.getTrackFormat(i);
+                String mime = fmt.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    audioTrackIdx = i;
+                    audioFormat = fmt;
+                    break;
+                }
+            }
+            if (audioTrackIdx < 0 || audioFormat == null) return;
+
+            extractor.selectTrack(audioTrackIdx);
+            if (tmpStd.exists()) tmpStd.delete();
+            muxer = new MediaMuxer(tmpStd.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            int muxTrack = muxer.addTrack(audioFormat);
+            muxer.start();
+            muxerStarted = true;
+
+            ByteBuffer buffer = ByteBuffer.allocate(512 * 1024);
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            long lastPts = -1L;
+            while (true) {
+                info.offset = 0;
+                int sampleSize = extractor.readSampleData(buffer, 0);
+                if (sampleSize < 0) break;
+                long pts = extractor.getSampleTime();
+                if (pts < 0L) pts = (lastPts < 0L) ? 0L : (lastPts + 21333L);
+                if (lastPts >= 0L && pts <= lastPts) pts = lastPts + 1L;
+                lastPts = pts;
+
+                info.size = sampleSize;
+                info.presentationTimeUs = pts;
+                int exFlags = extractor.getSampleFlags();
+                info.flags = ((exFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+                muxer.writeSampleData(muxTrack, buffer, info);
+                extractor.advance();
+            }
+
+            muxer.stop();
+            muxer.release();
+            muxer = null;
+            muxerStarted = false;
+            extractor.release();
+            extractor = null;
+
+            if (tmpStd.exists() && tmpStd.length() > 50000L) {
+                file.delete();
+                tmpStd.renameTo(file);
+            } else if (tmpStd.exists()) {
+                tmpStd.delete();
+            }
+        } catch (Throwable ignored) {
+            try { if (tmpStd.exists()) tmpStd.delete(); } catch (Exception ignored2) {}
+        } finally {
+            if (muxer != null) {
+                try { if (muxerStarted) muxer.stop(); } catch (Exception ignored) {}
+                try { muxer.release(); } catch (Exception ignored) {}
+            }
+            if (extractor != null) {
+                try { extractor.release(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private float[] measureFileLoudnessParams(File file, String cacheKey) {
+        if (cacheKey != null) {
+            float[] cached = loudnessParamCache.get(cacheKey);
+            if (cached != null) return cached;
+        }
+        float[] fallback = new float[]{0.78f, 0f};
+        MediaExtractor extractor = null;
+        MediaCodec codec = null;
+        try {
+            extractor = new MediaExtractor();
+            extractor.setDataSource(file.getAbsolutePath());
+            int audioIdx = -1;
+            MediaFormat fmt = null;
+            for (int i = 0; i < extractor.getTrackCount(); i++) {
+                MediaFormat f = extractor.getTrackFormat(i);
+                String m = f.getString(MediaFormat.KEY_MIME);
+                if (m != null && m.startsWith("audio/")) {
+                    audioIdx = i;
+                    fmt = f;
+                    break;
+                }
+            }
+            if (audioIdx < 0 || fmt == null) return fallback;
+            extractor.selectTrack(audioIdx);
+            long durUs = fmt.containsKey(MediaFormat.KEY_DURATION) ? fmt.getLong(MediaFormat.KEY_DURATION) : 0L;
+            if (durUs > 8_000_000L) {
+                extractor.seekTo(5_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+            }
+
+            String mime = fmt.getString(MediaFormat.KEY_MIME);
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(fmt, null, null, 0);
+            codec.start();
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            double sumSq = 0.0;
+            long activeSamples = 0L;
+            boolean inputDone = false;
+            int outFrames = 0;
+            long deadlineMs = System.currentTimeMillis() + 900L;
+
+            while (outFrames < 120 && System.currentTimeMillis() < deadlineMs) {
+                if (!inputDone) {
+                    int inIdx = codec.dequeueInputBuffer(8000L);
+                    if (inIdx >= 0) {
+                        ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                        if (inBuf != null) {
+                            int sz = extractor.readSampleData(inBuf, 0);
+                            if (sz < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, sz, Math.max(0L, extractor.getSampleTime()), 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                }
+                int outIdx = codec.dequeueOutputBuffer(info, 8000L);
+                if (outIdx >= 0) {
+                    ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                    if (outBuf != null && info.size > 0) {
+                        outBuf.position(info.offset);
+                        outBuf.limit(info.offset + info.size);
+                        outBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        while (outBuf.remaining() >= 2) {
+                            short s = outBuf.getShort();
+                            double norm = s / 32768.0;
+                            if (Math.abs(norm) > 0.005) {
+                                sumSq += norm * norm;
+                                activeSamples++;
+                            }
+                        }
+                        outFrames++;
+                    }
+                    codec.releaseOutputBuffer(outIdx, false);
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                }
+            }
+
+            if (activeSamples > 200L) {
+                double rms = Math.sqrt(sumSq / activeSamples);
+                double rmsDb = 20.0 * Math.log10(Math.max(1e-5, rms));
+                if (rmsDb > -45.0) {
+                    double diffDb = -16.0 - rmsDb;
+                    float vol;
+                    float boostMb;
+                    if (diffDb <= 0.0) {
+                        vol = (float) Math.max(0.28, Math.min(1.0, Math.pow(10.0, diffDb / 20.0)));
+                        boostMb = 0f;
+                    } else {
+                        vol = 1.0f;
+                        boostMb = (float) Math.min(900.0, Math.round(diffDb * 100.0));
+                    }
+                    float[] res = new float[]{vol, boostMb};
+                    if (cacheKey != null) loudnessParamCache.put(cacheKey, res);
+                    return res;
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (codec != null) {
+                try { codec.stop(); } catch (Exception ignored) {}
+                try { codec.release(); } catch (Exception ignored) {}
+            }
+            if (extractor != null) {
+                try { extractor.release(); } catch (Exception ignored) {}
+            }
+        }
+        return fallback;
+    }
+
+    private void sendPlayFileIntentToService(long seq, String filePath, String url, String title, String artist, String artUrl, float vol, int boostMb, boolean normEnabled) {
+        Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+        intent.setAction(MediaPlaybackService.ACTION_PLAY_FILE);
+        intent.putExtra(MediaPlaybackService.EXTRA_SEQ, seq);
+        intent.putExtra(MediaPlaybackService.EXTRA_FILE_PATH, filePath != null ? filePath : "");
+        intent.putExtra(MediaPlaybackService.EXTRA_URL, url != null ? url : "");
+        intent.putExtra(MediaPlaybackService.EXTRA_TITLE, (title != null && !title.isEmpty()) ? title : "SSpotify");
+        intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, artist != null ? artist : "");
+        intent.putExtra(MediaPlaybackService.EXTRA_ART_URL, artUrl != null ? artUrl : "");
+        intent.putExtra(MediaPlaybackService.EXTRA_VOLUME, vol);
+        intent.putExtra(MediaPlaybackService.EXTRA_BOOST_MB, boostMb);
+        intent.putExtra(MediaPlaybackService.EXTRA_NORM_ENABLED, normEnabled);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent);
+            } else {
+                startService(intent);
+            }
+        } catch (Exception e) {
+            dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Service err: " + e.getMessage());
         }
     }
 
