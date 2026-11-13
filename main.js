@@ -1452,6 +1452,8 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
         '--audio-quality',
         '0',
         '--add-metadata',
+        '--postprocessor-args',
+        'ffmpeg:-af loudnorm=I=-14:TP=-1.5:LRA=11',
         '--newline'
       ];
 
@@ -1660,6 +1662,18 @@ function createWindow() {
       backgroundThrottling: true
     }
   });
+
+  // Permitir CORS en streams remotos de audio para que Smart Volume / Web Audio normalice los decibeles sin silenciar
+  try {
+    mainWindow.webContents.session.webRequest.onHeadersReceived(
+      { urls: ['*://*.googlevideo.com/*'] },
+      (details, callback) => {
+        const headers = { ...(details.responseHeaders || {}) };
+        headers['Access-Control-Allow-Origin'] = ['*'];
+        callback({ responseHeaders: headers });
+      }
+    );
+  } catch {}
 
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
@@ -2914,6 +2928,8 @@ ipcMain.handle('drive:syncDualMode', async (_event, { trackId, playlistId } = {}
             '--audio-quality',
             '0',
             '--add-metadata',
+            '--postprocessor-args',
+            'ffmpeg:-af loudnorm=I=-14:TP=-1.5:LRA=11',
             '--newline'
           ];
           if (fs.existsSync(BIN_DIR)) args.push('--ffmpeg-location', BIN_DIR);

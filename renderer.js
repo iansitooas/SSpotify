@@ -812,31 +812,114 @@ function renderAll() {
   }
 }
 
-// ==================== REPRODUCTOR DE AUDIO + SMART VOLUME & VISUALIZADOR ====================
+// ==================== REPRODUCTOR DE AUDIO + SMART VOLUME (-14 LUFS) & VISUALIZADOR ====================
 let audioCtx = null;
 let analyser = null;
+let loudnessAnalyser = null;
 let compressorNode = null;
 let makeupGainNode = null;
+let userVolumeGainNode = null;
 let visualizerDataArray = null;
+let loudnessTimeDomain = null;
+let loudnessTimerId = null;
 let isSmartVolumeEnabled = localStorage.getItem('sspotify_smart_volume') !== 'false';
+let currentMasterVolume = parseFloat(localStorage.getItem('sspotify_saved_volume') || '0.9');
+if (!Number.isFinite(currentMasterVolume) || currentMasterVolume < 0 || currentMasterVolume > 1) {
+  currentMasterVolume = 0.9;
+}
+
+const TARGET_DBFS = -14.0;
+const GAIN_CACHE_KEY = 'sspotify_track_norm_gains_v1';
+let trackGainCache = {};
+try {
+  trackGainCache = JSON.parse(localStorage.getItem(GAIN_CACHE_KEY) || '{}') || {};
+} catch {
+  trackGainCache = {};
+}
+let activeNormTrackKey = '';
+let activeNormEmaDb = null;
+let activeNormSamples = 0;
+
+function persistTrackGain(trackKey, gainVal) {
+  if (!trackKey || !Number.isFinite(gainVal)) return;
+  try {
+    trackGainCache[trackKey] = Math.round(gainVal * 1000) / 1000;
+    const keys = Object.keys(trackGainCache);
+    if (keys.length > 400) {
+      keys.slice(0, keys.length - 400).forEach((k) => delete trackGainCache[k]);
+    }
+    localStorage.setItem(GAIN_CACHE_KEY, JSON.stringify(trackGainCache));
+  } catch {}
+}
+
+function setMasterVolume(vol) {
+  const clamped = Math.max(0, Math.min(1, Number(vol) || 0));
+  currentMasterVolume = clamped;
+  if (audioCtx && userVolumeGainNode) {
+    audio.volume = 1.0;
+    userVolumeGainNode.gain.setTargetAtTime(clamped, audioCtx.currentTime, 0.02);
+  } else {
+    audio.volume = clamped;
+  }
+}
+
+function resetAutoLevelForTrack(trackKey) {
+  activeNormTrackKey = trackKey || '';
+  activeNormEmaDb = null;
+  activeNormSamples = 0;
+  if (!audioCtx || !makeupGainNode) return;
+  const cachedGain = isSmartVolumeEnabled && activeNormTrackKey && Number.isFinite(trackGainCache[activeNormTrackKey])
+    ? Math.max(0.28, Math.min(2.8, trackGainCache[activeNormTrackKey]))
+    : 1.0;
+  makeupGainNode.gain.setTargetAtTime(cachedGain, audioCtx.currentTime, 0.08);
+}
+
+function runAutoLevelStep() {
+  if (!audioCtx || !loudnessAnalyser || !makeupGainNode || !loudnessTimeDomain) return;
+  if (!isSmartVolumeEnabled || audio.paused || audio.ended) return;
+
+  loudnessAnalyser.getFloatTimeDomainData(loudnessTimeDomain);
+  let sumSq = 0;
+  for (let i = 0; i < loudnessTimeDomain.length; i++) {
+    const s = loudnessTimeDomain[i];
+    sumSq += s * s;
+  }
+  const rms = Math.sqrt(sumSq / loudnessTimeDomain.length);
+  if (rms < 1e-4) return;
+  const rmsDb = 20 * Math.log10(rms);
+  // Ignorar intros casi en silencio para no inflar el volumen antes del beat
+  if (rmsDb < -42) return;
+
+  activeNormEmaDb = activeNormEmaDb === null ? rmsDb : (activeNormEmaDb * 0.82 + rmsDb * 0.18);
+  activeNormSamples++;
+
+  const desiredGain = Math.max(0.28, Math.min(2.8, Math.pow(10, (TARGET_DBFS - activeNormEmaDb) / 20)));
+  makeupGainNode.gain.setTargetAtTime(desiredGain, audioCtx.currentTime, 0.45);
+
+  if (activeNormTrackKey && activeNormSamples >= 10 && activeNormSamples % 8 === 0) {
+    persistTrackGain(activeNormTrackKey, desiredGain);
+  }
+}
 
 function applySmartVolumeSettings() {
   if (!audioCtx || !compressorNode || !makeupGainNode) return;
   const now = audioCtx.currentTime;
   if (isSmartVolumeEnabled) {
-    // Smart Volume (EBU R128 & Dynamic Leveling):
-    // Nivelación inteligente: amortigua picos muy fuertes y realza canciones grabadas bajo
-    compressorNode.threshold.setValueAtTime(-22, now);
-    compressorNode.knee.setValueAtTime(24, now);
-    compressorNode.ratio.setValueAtTime(5, now);
-    compressorNode.attack.setValueAtTime(0.003, now);
-    compressorNode.release.setValueAtTime(0.25, now);
-    makeupGainNode.gain.setValueAtTime(1.2, now);
+    // Limitador de seguridad transparente para evitar saturación al nivelar a -14 dBFS
+    compressorNode.threshold.setValueAtTime(-2.0, now);
+    compressorNode.knee.setValueAtTime(6, now);
+    compressorNode.ratio.setValueAtTime(12, now);
+    compressorNode.attack.setValueAtTime(0.002, now);
+    compressorNode.release.setValueAtTime(0.15, now);
+    const cachedGain = activeNormTrackKey && Number.isFinite(trackGainCache[activeNormTrackKey])
+      ? Math.max(0.28, Math.min(2.8, trackGainCache[activeNormTrackKey]))
+      : 1.0;
+    makeupGainNode.gain.setTargetAtTime(cachedGain, now, 0.08);
   } else {
-    // Paso transparente 1:1 sin modificar el audio original
+    // Paso transparente 1:1 sin modificar los decibeles originales
     compressorNode.threshold.setValueAtTime(0, now);
     compressorNode.ratio.setValueAtTime(1, now);
-    makeupGainNode.gain.setValueAtTime(1.0, now);
+    makeupGainNode.gain.setTargetAtTime(1.0, now, 0.08);
   }
 }
 
@@ -850,16 +933,31 @@ function initVisualizer() {
     analyser.fftSize = 64;
     visualizerDataArray = new Uint8Array(analyser.frequencyBinCount);
 
-    compressorNode = audioCtx.createDynamicsCompressor();
+    loudnessAnalyser = audioCtx.createAnalyser();
+    loudnessAnalyser.fftSize = 2048;
+    loudnessTimeDomain = new Float32Array(loudnessAnalyser.fftSize);
+
     makeupGainNode = audioCtx.createGain();
+    compressorNode = audioCtx.createDynamicsCompressor();
+    userVolumeGainNode = audioCtx.createGain();
+
+    // Mantener audio.volume en 1.0 para que el analizador mida el volumen real de la canción y el slider actúe al final
+    audio.volume = 1.0;
+    userVolumeGainNode.gain.setValueAtTime(currentMasterVolume, audioCtx.currentTime);
 
     applySmartVolumeSettings();
 
-    // Flujo de audio: Fuente -> Analizador -> Compresor (Smart Volume) -> Makeup Gain -> Destino
+    // Flujo: Fuente -> Analizador (RMS crudo) -> Auto-Gain (-14 dBFS) -> Limitador -> Volumen Usuario -> Salida
     source.connect(analyser);
-    analyser.connect(compressorNode);
-    compressorNode.connect(makeupGainNode);
-    makeupGainNode.connect(audioCtx.destination);
+    analyser.connect(loudnessAnalyser);
+    loudnessAnalyser.connect(makeupGainNode);
+    makeupGainNode.connect(compressorNode);
+    compressorNode.connect(userVolumeGainNode);
+    userVolumeGainNode.connect(audioCtx.destination);
+
+    if (!loudnessTimerId) {
+      loudnessTimerId = setInterval(runAutoLevelStep, 250);
+    }
   } catch (err) {
     console.warn('No se pudo inicializar Web Audio Context:', err);
   }
@@ -976,16 +1074,21 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
       skipAfterFailure(`⚠️ ${res.error || 'No se pudo reproducir esta canción'}`);
       return;
     }
-    audio.src = res.localFilePath ? toFileUrl(res.localFilePath) : res.streamUrl;
+    const targetSrc = res.localFilePath ? toFileUrl(res.localFilePath) : res.streamUrl;
+    if (targetSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
+    else audio.removeAttribute('crossorigin');
+    audio.src = targetSrc;
     npArtist.textContent = `${track.artist} • ${track.isRecommended ? '✨ Recomendado' : '☁️ Google Drive'}`;
   } else {
     if (!track.filePath) {
       skipAfterFailure('⚠️ Archivo de la canción no encontrado');
       return;
     }
+    audio.removeAttribute('crossorigin');
     audio.src = toFileUrl(track.filePath);
   }
 
+  resetAutoLevelForTrack(track.id || `${track.artist}-${track.title}`);
   audio.playbackRate = parseFloat(playbackSpeedSelect.value || '1');
   if (jamPendingSeekSec > 0) {
     audio.currentTime = jamPendingSeekSec;
@@ -1395,13 +1498,13 @@ function updateVolumeUI(val) {
 }
 
 // Inicializar barra de volumen al arrancar
-const initialVolume = parseFloat(volumeSlider.value || '0.9');
-audio.volume = initialVolume;
+const initialVolume = parseFloat(localStorage.getItem('sspotify_saved_volume') || volumeSlider.value || '0.9');
+setMasterVolume(initialVolume);
 updateVolumeUI(initialVolume);
 
 volumeSlider.addEventListener('input', () => {
   const val = parseFloat(volumeSlider.value);
-  audio.volume = val;
+  setMasterVolume(val);
   if (val > 0) lastNonZeroVolume = val;
   localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
   updateVolumeUI(val);
@@ -1409,15 +1512,15 @@ volumeSlider.addEventListener('input', () => {
 
 if (btnVolumeMute) {
   btnVolumeMute.addEventListener('click', () => {
-    if (audio.volume > 0.001) {
-      lastNonZeroVolume = audio.volume;
+    if (currentMasterVolume > 0.001) {
+      lastNonZeroVolume = currentMasterVolume;
       localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
-      audio.volume = 0;
+      setMasterVolume(0);
       updateVolumeUI(0);
       showToast('🔇 Silenciado');
     } else {
       const restored = lastNonZeroVolume > 0.05 ? lastNonZeroVolume : 0.9;
-      audio.volume = restored;
+      setMasterVolume(restored);
       updateVolumeUI(restored);
       showToast(`🔊 Volumen: ${Math.round(restored * 100)}%`);
     }
@@ -1431,7 +1534,7 @@ if (volumeBox) {
     const step = e.deltaY < 0 ? 0.05 : -0.05;
     let newVol = Math.max(0, Math.min(1, parseFloat(volumeSlider.value) + step));
     newVol = Math.round(newVol * 100) / 100;
-    audio.volume = newVol;
+    setMasterVolume(newVol);
     if (newVol > 0) lastNonZeroVolume = newVol;
     localStorage.setItem('sspotify_saved_volume', String(lastNonZeroVolume));
     updateVolumeUI(newVol);

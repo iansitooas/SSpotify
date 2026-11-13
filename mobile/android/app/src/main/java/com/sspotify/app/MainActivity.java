@@ -55,7 +55,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.19";
+    private static final String DEFAULT_VERSION = "1.5.20";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -452,6 +452,9 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (uri != null && "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) && "/full-audio".equals(uri.getPath())) {
                     return handleFullAudioRequest(uri, request.getRequestHeaders());
+                }
+                if (uri != null && "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) && "/proxy-audio".equals(uri.getPath())) {
+                    return handleProxyAudioRequest(uri, request.getRequestHeaders());
                 }
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
@@ -1313,6 +1316,46 @@ public class MainActivity extends AppCompatActivity {
         headers.put("Content-Range", "bytes " + start + "-" + end + "/" + fileLen);
         headers.put("Content-Length", String.valueOf(contentLen));
         return new WebResourceResponse(mime, null, 206, "Partial Content", headers, boundedStream);
+    }
+
+    private WebResourceResponse handleProxyAudioRequest(Uri uri, Map<String, String> reqHeaders) {
+        String targetUrl = uri.getQueryParameter("u");
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Access-Control-Allow-Origin", "*");
+        headers.put("Access-Control-Expose-Headers", "Content-Length, Content-Range, Accept-Ranges");
+        if (targetUrl == null || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
+            return new WebResourceResponse("text/plain", "UTF-8", 400, "Bad Request", headers, new ByteArrayInputStream(new byte[0]));
+        }
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", CHROME_UA);
+            if (reqHeaders != null) {
+                for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                    if ("range".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
+                        conn.setRequestProperty("Range", entry.getValue());
+                        break;
+                    }
+                }
+            }
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(12000);
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+                return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream(new byte[0]));
+            }
+            String contentType = conn.getContentType();
+            String mime = (contentType != null && !contentType.isEmpty()) ? contentType.split(";")[0].trim() : "audio/mp4";
+            String cr = conn.getHeaderField("Content-Range");
+            if (cr != null) headers.put("Content-Range", cr);
+            String cl = conn.getHeaderField("Content-Length");
+            if (cl != null) headers.put("Content-Length", cl);
+            headers.put("Accept-Ranges", "bytes");
+            return new WebResourceResponse(mime, null, code, code == 206 ? "Partial Content" : "OK", headers, conn.getInputStream());
+        } catch (Exception e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 502, "Proxy Error", headers, new ByteArrayInputStream(new byte[0]));
+        }
     }
 
     private WebResourceResponse handleFullAudioRequest(Uri uri, Map<String, String> reqHeaders) {
