@@ -1,10 +1,16 @@
 package com.sspotify.app;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -46,7 +52,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.17";
+    private static final String DEFAULT_VERSION = "1.5.18";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -66,6 +72,18 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView;
     private ScheduledExecutorService otaScheduler;
+    private static volatile MainActivity activeInstance;
+
+    public static void dispatchMediaActionToWeb(final String action, final long value) {
+        MainActivity inst = activeInstance;
+        if (inst == null || inst.webView == null) return;
+        inst.runOnUiThread(() -> {
+            if (inst.webView == null) return;
+            String safeAction = action.replace("'", "");
+            String js = "if (window.__sspotifyMediaAction) window.__sspotifyMediaAction('" + safeAction + "', " + value + ");";
+            inst.webView.evaluateJavascript(js, null);
+        });
+    }
 
     private SharedPreferences getDrivePrefs() {
         SharedPreferences drivePrefs = getSharedPreferences(DRIVE_PREFS_NAME, MODE_PRIVATE);
@@ -229,6 +247,32 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
+        public void updateMediaNotification(String title, String artist, String artUrl, boolean isPlaying, long positionMs, long durationMs) {
+            Intent intent = new Intent(MainActivity.this, MediaPlaybackService.class);
+            intent.setAction(MediaPlaybackService.ACTION_UPDATE);
+            intent.putExtra(MediaPlaybackService.EXTRA_TITLE, title != null ? title : "SSpotify");
+            intent.putExtra(MediaPlaybackService.EXTRA_ARTIST, artist != null ? artist : "");
+            intent.putExtra(MediaPlaybackService.EXTRA_ART_URL, artUrl != null ? artUrl : "");
+            intent.putExtra(MediaPlaybackService.EXTRA_IS_PLAYING, isPlaying);
+            intent.putExtra(MediaPlaybackService.EXTRA_POSITION_MS, positionMs);
+            intent.putExtra(MediaPlaybackService.EXTRA_DURATION_MS, durationMs);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isPlaying) {
+                    startForegroundService(intent);
+                } else {
+                    startService(intent);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void stopMediaNotification() {
+            try {
+                stopService(new Intent(MainActivity.this, MediaPlaybackService.class));
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
         public String resolveRedirectUrl(String urlString) {
             String current = urlString;
             for (int i = 0; i < 6; i++) {
@@ -299,6 +343,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activeInstance = this;
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 901);
+            }
+        }
 
         // Spotify Dark Theme Status Bar & Navigation Bar
         Window window = getWindow();
@@ -1259,6 +1310,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         stopOtaScheduler();
+        if (activeInstance == this) activeInstance = null;
+        try {
+            stopService(new Intent(this, MediaPlaybackService.class));
+        } catch (Exception ignored) {}
         if (webView != null) {
             webView.destroy();
         }

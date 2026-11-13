@@ -10,8 +10,8 @@ android {
         applicationId "com.sspotify.app"
         minSdk 24
         targetSdk 34
-        versionCode 16
-        versionName "1.5.17"
+        versionCode 17
+        versionName "1.5.18"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -45,4 +45,5 @@ android {
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'androidx.webkit:webkit:1.10.0'
+    implementation 'androidx.media:media:1.7.0'
 }
