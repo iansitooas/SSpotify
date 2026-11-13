@@ -13,11 +13,9 @@ import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.media.audiofx.LoudnessEnhancer;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -28,7 +26,14 @@ import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.exoplayer.ExoPlayer;
 
+import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -65,18 +70,14 @@ public class MediaPlaybackService extends Service {
 
     private MediaSessionCompat mediaSession;
     private NotificationManager notificationManager;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock wakeLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
-    private MediaPlayer mediaPlayer;
+    private ExoPlayer exoPlayer;
     private LoudnessEnhancer loudnessEnhancer;
+    private int currentAudioSessionId = 0;
     private boolean hasNativePlayer = false;
-    private boolean isPrepared = false;
     private long currentSeq = 0L;
-    private long pendingSeekMs = -1L;
-    private boolean pausedByTransientFocus = false;
 
     private String currentTitle = "SSpotify";
     private String currentArtist = "Listo para reproducir";
@@ -96,14 +97,15 @@ public class MediaPlaybackService extends Service {
     private final Runnable progressRunnable = new Runnable() {
         @Override
         public void run() {
-            if (hasNativePlayer && mediaPlayer != null && isPrepared) {
+            if (hasNativePlayer && exoPlayer != null) {
                 try {
-                    boolean playingNow = mediaPlayer.isPlaying();
-                    long pos = Math.max(0L, mediaPlayer.getCurrentPosition());
-                    long dur = Math.max(0L, mediaPlayer.getDuration());
+                    int state = exoPlayer.getPlaybackState();
+                    boolean playingNow = exoPlayer.isPlaying() || (exoPlayer.getPlayWhenReady() && state == Player.STATE_BUFFERING);
+                    long pos = Math.max(0L, exoPlayer.getCurrentPosition());
+                    long rawDur = exoPlayer.getDuration();
+                    if (rawDur != C.TIME_UNSET && rawDur > 0L) currentDurationMs = rawDur;
                     currentIsPlaying = playingNow;
                     currentPositionMs = pos;
-                    if (dur > 0L) currentDurationMs = dur;
 
                     MainActivity.dispatchPlaybackStateToWeb(currentSeq, playingNow, pos, currentDurationMs, playingNow ? "playing" : "paused", "");
                     long now = System.currentTimeMillis();
@@ -111,36 +113,12 @@ public class MediaPlaybackService extends Service {
                         lastSessionSyncMs = now;
                         updateMediaSessionState();
                     }
-                    if (playingNow) {
+                    if (playingNow && state != Player.STATE_ENDED && state != Player.STATE_IDLE) {
                         mainHandler.postDelayed(this, 250L);
                     }
                 } catch (Exception ignored) {}
             }
         }
-    };
-
-    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = focusChange -> {
-        if (!hasNativePlayer || mediaPlayer == null || !isPrepared) return;
-        try {
-            if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
-                pausedByTransientFocus = false;
-                pauseNativePlayback();
-            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                if (mediaPlayer.isPlaying()) {
-                    pausedByTransientFocus = true;
-                    pauseNativePlayback();
-                }
-            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
-                float base = normEnabled ? normVolume : 1.0f;
-                mediaPlayer.setVolume(base * 0.25f, base * 0.25f);
-            } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
-                applyVolumeAndLoudness();
-                if (pausedByTransientFocus) {
-                    pausedByTransientFocus = false;
-                    resumeNativePlayback();
-                }
-            }
-        } catch (Exception ignored) {}
     };
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
@@ -160,7 +138,6 @@ public class MediaPlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         defaultBitmap = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
         createNotificationChannel();
 
@@ -174,20 +151,14 @@ public class MediaPlaybackService extends Service {
         mediaSession.setCallback(new MediaSessionCompat.Callback() {
             @Override
             public void onPlay() {
-                if (hasNativePlayer) {
-                    resumeNativePlayback();
-                } else {
-                    MainActivity.dispatchMediaActionToWeb("play", -1L);
-                }
+                if (hasNativePlayer) resumeNativePlayback();
+                else MainActivity.dispatchMediaActionToWeb("play", -1L);
             }
 
             @Override
             public void onPause() {
-                if (hasNativePlayer) {
-                    pauseNativePlayback();
-                } else {
-                    MainActivity.dispatchMediaActionToWeb("pause", -1L);
-                }
+                if (hasNativePlayer) pauseNativePlayback();
+                else MainActivity.dispatchMediaActionToWeb("pause", -1L);
             }
 
             @Override
@@ -197,13 +168,9 @@ public class MediaPlaybackService extends Service {
 
             @Override
             public void onSkipToPrevious() {
-                if (hasNativePlayer && isPrepared && mediaPlayer != null) {
-                    try {
-                        if (mediaPlayer.getCurrentPosition() > 3000) {
-                            seekNativePlayback(0L);
-                            return;
-                        }
-                    } catch (Exception ignored) {}
+                if (hasNativePlayer && exoPlayer != null && exoPlayer.getCurrentPosition() > 3000L) {
+                    seekNativePlayback(0L);
+                    return;
                 }
                 MainActivity.dispatchMediaActionToWeb("prev", -1L);
             }
@@ -221,9 +188,7 @@ public class MediaPlaybackService extends Service {
 
             @Override
             public void onStop() {
-                if (hasNativePlayer) {
-                    releaseNativePlayer();
-                }
+                if (hasNativePlayer) releaseNativePlayer();
                 MainActivity.dispatchMediaActionToWeb("stop", -1L);
                 stopPlaybackNotification();
             }
@@ -249,39 +214,102 @@ public class MediaPlaybackService extends Service {
         }
     }
 
-    private boolean requestNativeAudioFocus() {
-        if (audioManager == null) return true;
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (audioFocusRequest == null) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build();
-                    audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                            .setAudioAttributes(attrs)
-                            .setWillPauseWhenDucked(false)
-                            .setOnAudioFocusChangeListener(audioFocusListener)
-                            .build();
-                }
-                return audioManager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-            } else {
-                return audioManager.requestAudioFocus(audioFocusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    private void ensureExoPlayer() {
+        if (exoPlayer != null) return;
+        exoPlayer = new ExoPlayer.Builder(this).build();
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                .build();
+        exoPlayer.setAudioAttributes(attrs, true);
+        exoPlayer.setWakeMode(C.WAKE_MODE_LOCAL);
+        exoPlayer.setHandleAudioBecomingNoisy(true);
+
+        exoPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                attachLoudnessEnhancer(audioSessionId);
             }
-        } catch (Exception ignored) {
-            return true;
-        }
+
+            @Override
+            public void onPlaybackStateChanged(int playbackState) {
+                if (!hasNativePlayer || exoPlayer == null) return;
+                long rawDur = exoPlayer.getDuration();
+                if (rawDur != C.TIME_UNSET && rawDur > 0L) {
+                    currentDurationMs = rawDur;
+                }
+                if (playbackState == Player.STATE_READY) {
+                    applyVolumeAndLoudness();
+                    currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
+                    currentIsPlaying = exoPlayer.getPlayWhenReady();
+                    updateMediaSessionMetadata();
+                    updateMediaSessionState();
+                    postNotification();
+                    if (currentIsPlaying) {
+                        mainHandler.removeCallbacks(progressRunnable);
+                        mainHandler.post(progressRunnable);
+                    }
+                } else if (playbackState == Player.STATE_ENDED) {
+                    mainHandler.removeCallbacks(progressRunnable);
+                    currentIsPlaying = false;
+                    currentPositionMs = currentDurationMs;
+                    setWakeLockHeld(false);
+                    updateMediaSessionState();
+                    postNotification();
+                    MainActivity.dispatchPlaybackStateToWeb(currentSeq, false, currentPositionMs, currentDurationMs, "completed", "");
+                }
+            }
+
+            @Override
+            public void onIsPlayingChanged(boolean isPlaying) {
+                if (!hasNativePlayer || exoPlayer == null) return;
+                int state = exoPlayer.getPlaybackState();
+                boolean effective = isPlaying || (exoPlayer.getPlayWhenReady() && state == Player.STATE_BUFFERING);
+                currentIsPlaying = effective;
+                currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
+                setWakeLockHeld(effective);
+                updateMediaSessionState();
+                postNotification();
+                MainActivity.dispatchPlaybackStateToWeb(currentSeq, effective, currentPositionMs, currentDurationMs, effective ? "playing" : "paused", "");
+                if (effective) {
+                    mainHandler.removeCallbacks(progressRunnable);
+                    mainHandler.postDelayed(progressRunnable, 250L);
+                } else if (state != Player.STATE_BUFFERING) {
+                    mainHandler.removeCallbacks(progressRunnable);
+                }
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+                if (!hasNativePlayer) return;
+                mainHandler.removeCallbacks(progressRunnable);
+                currentIsPlaying = false;
+                setWakeLockHeld(false);
+                updateMediaSessionState();
+                postNotification();
+                String msg = error.getErrorCodeName() + (error.getMessage() != null ? (": " + error.getMessage()) : "");
+                MainActivity.dispatchPlaybackStateToWeb(currentSeq, false, currentPositionMs, currentDurationMs, "error", msg);
+            }
+        });
     }
 
-    private void abandonNativeAudioFocus() {
-        if (audioManager == null) return;
+    private void attachLoudnessEnhancer(int audioSessionId) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return;
+        if (currentAudioSessionId == audioSessionId && loudnessEnhancer != null) {
+            applyVolumeAndLoudness();
+            return;
+        }
+        if (loudnessEnhancer != null) {
+            try { loudnessEnhancer.release(); } catch (Exception ignored) {}
+            loudnessEnhancer = null;
+        }
+        currentAudioSessionId = audioSessionId;
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            } else {
-                audioManager.abandonAudioFocus(audioFocusListener);
-            }
-        } catch (Exception ignored) {}
+            loudnessEnhancer = new LoudnessEnhancer(audioSessionId);
+        } catch (Throwable ignored) {
+            loudnessEnhancer = null;
+        }
+        applyVolumeAndLoudness();
     }
 
     private void setWakeLockHeld(boolean hold) {
@@ -299,11 +327,12 @@ public class MediaPlaybackService extends Service {
     }
 
     private void applyVolumeAndLoudness() {
-        if (mediaPlayer == null) return;
-        try {
-            float vol = normEnabled ? Math.max(0.28f, Math.min(1.0f, normVolume)) : 1.0f;
-            mediaPlayer.setVolume(vol, vol);
-        } catch (Exception ignored) {}
+        if (exoPlayer != null) {
+            try {
+                float vol = normEnabled ? Math.max(0.28f, Math.min(1.0f, normVolume)) : 1.0f;
+                exoPlayer.setVolume(vol);
+            } catch (Exception ignored) {}
+        }
         if (loudnessEnhancer != null) {
             try {
                 if (normEnabled && normBoostMb > 0) {
@@ -318,110 +347,65 @@ public class MediaPlaybackService extends Service {
 
     private void releaseNativePlayer() {
         mainHandler.removeCallbacks(progressRunnable);
-        isPrepared = false;
         if (loudnessEnhancer != null) {
             try { loudnessEnhancer.release(); } catch (Exception ignored) {}
             loudnessEnhancer = null;
         }
-        if (mediaPlayer != null) {
-            try { mediaPlayer.reset(); } catch (Exception ignored) {}
-            try { mediaPlayer.release(); } catch (Exception ignored) {}
-            mediaPlayer = null;
+        currentAudioSessionId = 0;
+        if (exoPlayer != null) {
+            try { exoPlayer.stop(); } catch (Exception ignored) {}
+            try { exoPlayer.release(); } catch (Exception ignored) {}
+            exoPlayer = null;
         }
     }
 
     private void startNativeSource(final long seq, final String filePath, final String url) {
         hasNativePlayer = true;
         currentSeq = seq;
-        pendingSeekMs = -1L;
-        pausedByTransientFocus = false;
-        releaseNativePlayer();
+        mainHandler.removeCallbacks(progressRunnable);
 
-        final String source = (filePath != null && !filePath.isEmpty()) ? filePath : url;
-        if (source == null || source.isEmpty()) {
+        Uri targetUri = null;
+        if (filePath != null && !filePath.isEmpty()) {
+            File f = new File(filePath);
+            if (f.exists() && f.length() > 8192L) {
+                targetUri = Uri.fromFile(f);
+            }
+        }
+        if (targetUri == null && url != null && !url.isEmpty()) {
+            targetUri = Uri.parse(url);
+        }
+        if (targetUri == null) {
             currentIsPlaying = false;
             MainActivity.dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Fuente de audio vacía");
             return;
         }
 
         try {
-            final MediaPlayer mp = new MediaPlayer();
-            mediaPlayer = mp;
-            mp.setWakeMode(getApplicationContext(), PowerManager.PARTIAL_WAKE_LOCK);
-            mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build());
-            mp.setDataSource(source);
-
-            mp.setOnPreparedListener(player -> {
-                if (seq != currentSeq || player != mediaPlayer) return;
-                isPrepared = true;
-                currentDurationMs = Math.max(0L, player.getDuration());
-                try {
-                    loudnessEnhancer = new LoudnessEnhancer(player.getAudioSessionId());
-                } catch (Throwable ignored) {
-                    loudnessEnhancer = null;
-                }
-                applyVolumeAndLoudness();
-
-                if (pendingSeekMs >= 0L) {
-                    try {
-                        player.seekTo((int) Math.min(pendingSeekMs, Math.max(0L, currentDurationMs - 150L)));
-                    } catch (Exception ignored) {}
-                    pendingSeekMs = -1L;
-                }
-
-                requestNativeAudioFocus();
-                player.start();
-                currentIsPlaying = true;
-                currentPositionMs = Math.max(0L, player.getCurrentPosition());
-                setWakeLockHeld(true);
-                updateMediaSessionMetadata();
-                updateMediaSessionState();
-                postNotification();
-                MainActivity.dispatchPlaybackStateToWeb(seq, true, currentPositionMs, currentDurationMs, "playing", "");
-                mainHandler.removeCallbacks(progressRunnable);
-                mainHandler.postDelayed(progressRunnable, 250L);
-            });
-
-            mp.setOnCompletionListener(player -> {
-                if (seq != currentSeq || player != mediaPlayer) return;
-                mainHandler.removeCallbacks(progressRunnable);
-                currentIsPlaying = false;
-                currentPositionMs = currentDurationMs;
-                setWakeLockHeld(false);
-                updateMediaSessionState();
-                postNotification();
-                MainActivity.dispatchPlaybackStateToWeb(seq, false, currentPositionMs, currentDurationMs, "completed", "");
-            });
-
-            mp.setOnErrorListener((player, what, extra) -> {
-                if (seq != currentSeq || player != mediaPlayer) return true;
-                mainHandler.removeCallbacks(progressRunnable);
-                isPrepared = false;
-                currentIsPlaying = false;
-                setWakeLockHeld(false);
-                updateMediaSessionState();
-                postNotification();
-                MainActivity.dispatchPlaybackStateToWeb(seq, false, currentPositionMs, currentDurationMs, "error", "MediaPlayer error (" + what + "," + extra + ")");
-                return true;
-            });
-
-            mp.prepareAsync();
+            ensureExoPlayer();
+            applyVolumeAndLoudness();
+            exoPlayer.stop();
+            exoPlayer.clearMediaItems();
+            exoPlayer.setMediaItem(MediaItem.fromUri(targetUri));
+            exoPlayer.prepare();
+            exoPlayer.setPlayWhenReady(true);
+            currentIsPlaying = true;
+            setWakeLockHeld(true);
+            updateMediaSessionMetadata();
+            updateMediaSessionState();
+            postNotification();
+            mainHandler.postDelayed(progressRunnable, 250L);
         } catch (Exception e) {
-            releaseNativePlayer();
             currentIsPlaying = false;
-            MainActivity.dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Error reproductor nativo: " + e.getMessage());
+            MainActivity.dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Error ExoPlayer: " + e.getMessage());
         }
     }
 
     private void pauseNativePlayback() {
         mainHandler.removeCallbacks(progressRunnable);
-        if (mediaPlayer != null && isPrepared) {
+        if (exoPlayer != null) {
             try {
-                if (mediaPlayer.isPlaying()) mediaPlayer.pause();
-                currentPositionMs = Math.max(0L, mediaPlayer.getCurrentPosition());
+                exoPlayer.pause();
+                currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
             } catch (Exception ignored) {}
         }
         currentIsPlaying = false;
@@ -432,13 +416,12 @@ public class MediaPlaybackService extends Service {
     }
 
     private void resumeNativePlayback() {
-        if (mediaPlayer != null && isPrepared) {
+        if (exoPlayer != null && exoPlayer.getMediaItemCount() > 0) {
             try {
-                requestNativeAudioFocus();
                 applyVolumeAndLoudness();
-                mediaPlayer.start();
+                exoPlayer.play();
                 currentIsPlaying = true;
-                currentPositionMs = Math.max(0L, mediaPlayer.getCurrentPosition());
+                currentPositionMs = Math.max(0L, exoPlayer.getCurrentPosition());
                 setWakeLockHeld(true);
                 updateMediaSessionState();
                 postNotification();
@@ -454,19 +437,15 @@ public class MediaPlaybackService extends Service {
     private void seekNativePlayback(long posMs) {
         long clamped = Math.max(0L, posMs);
         currentPositionMs = clamped;
-        if (mediaPlayer != null && isPrepared) {
+        if (exoPlayer != null) {
             try {
-                long maxSafe = currentDurationMs > 300L ? (currentDurationMs - 150L) : currentDurationMs;
+                long rawDur = exoPlayer.getDuration();
+                long dur = (rawDur != C.TIME_UNSET && rawDur > 0L) ? rawDur : currentDurationMs;
+                long maxSafe = dur > 300L ? (dur - 150L) : dur;
                 long target = maxSafe > 0L ? Math.min(clamped, maxSafe) : clamped;
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    mediaPlayer.seekTo(target, MediaPlayer.SEEK_CLOSEST);
-                } else {
-                    mediaPlayer.seekTo((int) target);
-                }
+                exoPlayer.seekTo(target);
                 currentPositionMs = target;
             } catch (Exception ignored) {}
-        } else {
-            pendingSeekMs = clamped;
         }
         updateMediaSessionState();
         MainActivity.dispatchPlaybackStateToWeb(currentSeq, currentIsPlaying, currentPositionMs, currentDurationMs, currentIsPlaying ? "playing" : "paused", "");
@@ -568,13 +547,9 @@ public class MediaPlaybackService extends Service {
                 return START_STICKY;
 
             case ACTION_PREV:
-                if (hasNativePlayer && isPrepared && mediaPlayer != null) {
-                    try {
-                        if (mediaPlayer.getCurrentPosition() > 3000) {
-                            seekNativePlayback(0L);
-                            return START_STICKY;
-                        }
-                    } catch (Exception ignored) {}
+                if (hasNativePlayer && exoPlayer != null && exoPlayer.getCurrentPosition() > 3000L) {
+                    seekNativePlayback(0L);
+                    return START_STICKY;
                 }
                 MainActivity.dispatchMediaActionToWeb("prev", -1L);
                 return START_STICKY;
@@ -754,7 +729,6 @@ public class MediaPlaybackService extends Service {
     private void stopPlaybackNotification() {
         mainHandler.removeCallbacks(progressRunnable);
         releaseNativePlayer();
-        abandonNativeAudioFocus();
         setWakeLockHeld(false);
         foregroundActive = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -772,7 +746,6 @@ public class MediaPlaybackService extends Service {
     public void onDestroy() {
         mainHandler.removeCallbacks(progressRunnable);
         releaseNativePlayer();
-        abandonNativeAudioFocus();
         setWakeLockHeld(false);
         try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
         if (mediaSession != null) {

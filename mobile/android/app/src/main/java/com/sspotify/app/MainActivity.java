@@ -10,7 +10,6 @@ import android.graphics.Color;
 import android.media.MediaCodec;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
-import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -61,7 +60,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.23";
+    private static final String DEFAULT_VERSION = "1.5.24";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -346,7 +345,6 @@ public class MainActivity extends AppCompatActivity {
                     dispatchPlaybackStateToWeb(seq, false, 0L, 0L, "error", "Archivo offline no encontrado");
                     return;
                 }
-                remuxDashToStandardM4a(offlineFile);
                 float[] norm = measureFileLoudnessParams(offlineFile, "off:" + trackKey);
                 if (seq != activeNativePlaySeq) return;
                 sendPlayFileIntentToService(seq, offlineFile.getAbsolutePath(), "", title, artist, artUrl, norm[0], (int) norm[1], normEnabled);
@@ -385,7 +383,6 @@ public class MainActivity extends AppCompatActivity {
                     if (seq != activeNativePlaySeq) return;
 
                     if (localFile != null && localFile.exists() && localFile.length() > 8192L) {
-                        remuxDashToStandardM4a(localFile);
                         float[] norm = measureFileLoudnessParams(localFile, cacheKey);
                         if (seq != activeNativePlaySeq) return;
                         sendPlayFileIntentToService(seq, localFile.getAbsolutePath(), "", title, artist, artUrl, norm[0], (int) norm[1], normEnabled);
@@ -532,12 +529,14 @@ public class MainActivity extends AppCompatActivity {
             liveDir.mkdirs();
         }
 
-        // Si se instaló un APK nuevo encima de uno anterior, limpiar solo el OTA viejo (sin tocar sesión de Drive)
+        // Si se instaló un APK nuevo encima de uno anterior, limpiar OTA viejo y caché de audio previa (sin tocar sesión de Drive)
         SharedPreferences otaPrefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         String lastApkVersion = otaPrefs.getString("bundled_apk_version", "");
         if (!DEFAULT_VERSION.equals(lastApkVersion)) {
             File staleLiveIndex = new File(liveDir, "index.html");
             if (staleLiveIndex.exists()) staleLiveIndex.delete();
+            clearCacheDirFiles(new File(getCacheDir(), "fullaudio_cache"));
+            clearCacheDirFiles(new File(getCacheDir(), "offline_cache"));
             otaPrefs.edit()
                     .putString("bundled_apk_version", DEFAULT_VERSION)
                     .putString(KEY_OTA_VERSION, DEFAULT_VERSION)
@@ -1252,11 +1251,47 @@ public class MainActivity extends AppCompatActivity {
         return new File(dir, Integer.toHexString(trackKey.hashCode()) + ".m4a");
     }
 
+    private void clearCacheDirFiles(File dir) {
+        try {
+            if (dir == null || !dir.exists()) return;
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                try { f.delete(); } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private File getCacheOkMarker(File dataFile) {
+        return new File(dataFile.getAbsolutePath() + ".ok");
+    }
+
+    private boolean isCompleteCacheFile(File dataFile, long expectedLength) {
+        if (dataFile == null || !dataFile.exists() || dataFile.length() <= 50000L) return false;
+        if (!getCacheOkMarker(dataFile).exists()) return false;
+        return expectedLength <= 0L || dataFile.length() == expectedLength;
+    }
+
+    private File finalizeCacheFile(File tmpFile, File outFile) {
+        try {
+            File okMarker = getCacheOkMarker(outFile);
+            if (okMarker.exists()) okMarker.delete();
+            if (outFile.exists()) outFile.delete();
+            File finalFile = tmpFile.renameTo(outFile) ? outFile : tmpFile;
+            try (FileOutputStream fos = new FileOutputStream(getCacheOkMarker(finalFile))) {
+                fos.write(1);
+            } catch (Exception ignored) {}
+            return finalFile;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private File getExistingLocalCacheFile(String cacheKey) {
         try {
             File dir = new File(getCacheDir(), "fullaudio_cache");
             File f = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".m4a");
-            if (f.exists() && f.length() > 50000L) return f;
+            if (isCompleteCacheFile(f, 0L)) return f;
         } catch (Exception ignored) {}
         return null;
     }
@@ -1268,7 +1303,7 @@ public class MainActivity extends AppCompatActivity {
                 File dir = new File(getCacheDir(), "fullaudio_cache");
                 if (!dir.exists()) dir.mkdirs();
                 File outFile = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".m4a");
-                if (outFile.exists() && outFile.length() > 50000L) return outFile;
+                if (isCompleteCacheFile(outFile, 0L)) return outFile;
 
                 File tmpFile = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".dl.tmp");
                 String token = bearerToken == null ? "" : bearerToken;
@@ -1307,9 +1342,7 @@ public class MainActivity extends AppCompatActivity {
                         fos.close();
                         is.close();
                         if (total > 8192L) {
-                            if (outFile.exists()) outFile.delete();
-                            if (tmpFile.renameTo(outFile)) return outFile;
-                            return tmpFile;
+                            return finalizeCacheFile(tmpFile, outFile);
                         }
                         tmpFile.delete();
                         return null;
@@ -1321,90 +1354,6 @@ public class MainActivity extends AppCompatActivity {
                 lastFullAudioError = "DL err: " + e.getMessage();
             }
             return null;
-        }
-    }
-
-    // Remuxa MP4 fragmentado (ftypdash de YouTube) a .m4a estándar progresivo sin recodificar (~30-80ms)
-    // para que MediaPlayer en cualquier Android reproduzca y salte de segundo sin detenerse.
-    private void remuxDashToStandardM4a(File file) {
-        if (file == null || !file.exists() || file.length() < 50000L) return;
-        File tmpStd = new File(file.getParentFile(), file.getName() + ".std.tmp");
-        MediaExtractor extractor = null;
-        MediaMuxer muxer = null;
-        boolean muxerStarted = false;
-        try {
-            byte[] head = new byte[12];
-            try (FileInputStream fis = new FileInputStream(file)) {
-                if (fis.read(head) < 12) return;
-            }
-            String brand = new String(head, 4, 8, StandardCharsets.US_ASCII);
-            if (!"ftypdash".equals(brand)) return;
-
-            extractor = new MediaExtractor();
-            extractor.setDataSource(file.getAbsolutePath());
-            int audioTrackIdx = -1;
-            MediaFormat audioFormat = null;
-            for (int i = 0; i < extractor.getTrackCount(); i++) {
-                MediaFormat fmt = extractor.getTrackFormat(i);
-                String mime = fmt.getString(MediaFormat.KEY_MIME);
-                if (mime != null && mime.startsWith("audio/")) {
-                    audioTrackIdx = i;
-                    audioFormat = fmt;
-                    break;
-                }
-            }
-            if (audioTrackIdx < 0 || audioFormat == null) return;
-
-            extractor.selectTrack(audioTrackIdx);
-            if (tmpStd.exists()) tmpStd.delete();
-            muxer = new MediaMuxer(tmpStd.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
-            int muxTrack = muxer.addTrack(audioFormat);
-            muxer.start();
-            muxerStarted = true;
-
-            ByteBuffer buffer = ByteBuffer.allocate(512 * 1024);
-            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-            long lastPts = -1L;
-            while (true) {
-                info.offset = 0;
-                int sampleSize = extractor.readSampleData(buffer, 0);
-                if (sampleSize < 0) break;
-                long pts = extractor.getSampleTime();
-                if (pts < 0L) pts = (lastPts < 0L) ? 0L : (lastPts + 21333L);
-                if (lastPts >= 0L && pts <= lastPts) pts = lastPts + 1L;
-                lastPts = pts;
-
-                info.size = sampleSize;
-                info.presentationTimeUs = pts;
-                int exFlags = extractor.getSampleFlags();
-                info.flags = ((exFlags & MediaExtractor.SAMPLE_FLAG_SYNC) != 0) ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
-                muxer.writeSampleData(muxTrack, buffer, info);
-                extractor.advance();
-            }
-
-            muxer.stop();
-            muxer.release();
-            muxer = null;
-            muxerStarted = false;
-            extractor.release();
-            extractor = null;
-
-            if (tmpStd.exists() && tmpStd.length() > 50000L) {
-                file.delete();
-                tmpStd.renameTo(file);
-            } else if (tmpStd.exists()) {
-                tmpStd.delete();
-            }
-        } catch (Throwable ignored) {
-            try { if (tmpStd.exists()) tmpStd.delete(); } catch (Exception ignored2) {}
-        } finally {
-            if (muxer != null) {
-                try { if (muxerStarted) muxer.stop(); } catch (Exception ignored) {}
-                try { muxer.release(); } catch (Exception ignored) {}
-            }
-            if (extractor != null) {
-                try { extractor.release(); } catch (Exception ignored) {}
-            }
         }
     }
 
@@ -1580,7 +1529,8 @@ public class MainActivity extends AppCompatActivity {
             File dir = new File(getCacheDir(), "fullaudio_cache");
             String safeName = Integer.toHexString(cacheKey.hashCode()) + ".m4a";
             File outFile = new File(dir, safeName);
-            if (outFile.exists() && outFile.length() > 50000L && (audio == null || audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
+            long expectedLen = audio != null ? audio.contentLength : 0L;
+            if (isCompleteCacheFile(outFile, expectedLen)) {
                 return outFile;
             }
         } catch (Exception ignored) {}
@@ -1643,7 +1593,7 @@ public class MainActivity extends AppCompatActivity {
 
                 String safeName = Integer.toHexString(cacheKey.hashCode()) + ".m4a";
                 File outFile = new File(dir, safeName);
-                if (outFile.exists() && outFile.length() > 50000L && (audio.contentLength <= 0L || outFile.length() == audio.contentLength)) {
+                if (isCompleteCacheFile(outFile, audio.contentLength)) {
                     return outFile;
                 }
 
@@ -1718,14 +1668,12 @@ public class MainActivity extends AppCompatActivity {
 
                 fos.flush();
                 fos.close();
-                if (totalDownloaded < 50000L) {
-                    lastFullAudioError = "Archivo muy corto (" + totalDownloaded + " bytes)";
+                if (totalDownloaded < 50000L || (audio.contentLength > 0L && totalDownloaded != audio.contentLength)) {
+                    lastFullAudioError = "Descarga incompleta (" + totalDownloaded + "/" + audio.contentLength + " bytes)";
                     tmpFile.delete();
                     return null;
                 }
-                if (outFile.exists()) outFile.delete();
-                if (tmpFile.renameTo(outFile)) return outFile;
-                return tmpFile;
+                return finalizeCacheFile(tmpFile, outFile);
             } catch (Exception e) {
                 lastFullAudioError = "Cache err: " + e.getMessage();
                 return null;
