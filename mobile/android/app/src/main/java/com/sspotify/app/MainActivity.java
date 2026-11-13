@@ -55,7 +55,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.20";
+    private static final String DEFAULT_VERSION = "1.5.21";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -813,6 +813,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private static final String VISIONOS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+    private static final String IOS_UA = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)";
     private static final String CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
     private static class ResolvedAudio {
@@ -932,7 +933,7 @@ public class MainActivity extends AppCompatActivity {
         return ids;
     }
 
-    private ResolvedAudio resolveYoutubeVisionOsAudio(String videoId) {
+    private ResolvedAudio resolveYoutubePlayerAudio(String videoId, boolean useIos) {
         if (videoId == null || videoId.length() != 11) return null;
         try {
             String visitorData = "";
@@ -941,30 +942,44 @@ public class MainActivity extends AppCompatActivity {
             if (vm.find()) visitorData = vm.group(1);
             if (visitorData.isEmpty()) visitorData = cachedVisitorData;
 
+            String ua = useIos ? IOS_UA : VISIONOS_UA;
             JSONObject client = new JSONObject();
-            client.put("clientName", "VISIONOS");
-            client.put("clientVersion", "1.02");
-            client.put("deviceMake", "Apple");
-            client.put("deviceModel", "RealityDevice17,1");
-            client.put("userAgent", VISIONOS_UA);
-            client.put("osName", "visionOS");
-            client.put("osVersion", "26.5.23O471");
-            client.put("hl", "en");
-            client.put("timeZone", "UTC");
-            client.put("utcOffsetMinutes", 0);
+            if (useIos) {
+                client.put("clientName", "IOS");
+                client.put("clientVersion", "20.10.4");
+                client.put("deviceMake", "Apple");
+                client.put("deviceModel", "iPhone16,2");
+                client.put("userAgent", IOS_UA);
+                client.put("osName", "iPhone");
+                client.put("osVersion", "18.3.2.22D82");
+                client.put("hl", "en");
+                client.put("gl", "US");
+            } else {
+                client.put("clientName", "VISIONOS");
+                client.put("clientVersion", "1.02");
+                client.put("deviceMake", "Apple");
+                client.put("deviceModel", "RealityDevice17,1");
+                client.put("userAgent", VISIONOS_UA);
+                client.put("osName", "visionOS");
+                client.put("osVersion", "26.5.23O471");
+                client.put("hl", "en");
+                client.put("timeZone", "UTC");
+                client.put("utcOffsetMinutes", 0);
+            }
 
             JSONObject context = new JSONObject();
             context.put("client", client);
 
-            JSONObject html5 = new JSONObject();
-            html5.put("html5Preference", "HTML5_PREF_WANTS");
-            JSONObject playback = new JSONObject();
-            playback.put("contentPlaybackContext", html5);
-
             JSONObject payload = new JSONObject();
             payload.put("context", context);
             payload.put("videoId", videoId);
-            payload.put("playbackContext", playback);
+            if (!useIos) {
+                JSONObject html5 = new JSONObject();
+                html5.put("html5Preference", "HTML5_PREF_WANTS");
+                JSONObject playback = new JSONObject();
+                playback.put("contentPlaybackContext", html5);
+                payload.put("playbackContext", playback);
+            }
             payload.put("contentCheckOk", true);
             payload.put("racyCheckOk", true);
 
@@ -974,9 +989,9 @@ public class MainActivity extends AppCompatActivity {
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", VISIONOS_UA);
-            conn.setRequestProperty("X-Youtube-Client-Name", "101");
-            conn.setRequestProperty("X-Youtube-Client-Version", "1.02");
+            conn.setRequestProperty("User-Agent", ua);
+            conn.setRequestProperty("X-Youtube-Client-Name", useIos ? "5" : "101");
+            conn.setRequestProperty("X-Youtube-Client-Version", useIos ? "20.10.4" : "1.02");
             conn.setRequestProperty("Origin", "https://www.youtube.com");
             conn.setRequestProperty("Cookie", "PREF=hl=en&tz=UTC; SOCS=CAI");
             if (!visitorData.isEmpty()) conn.setRequestProperty("X-Goog-Visitor-Id", visitorData);
@@ -1034,11 +1049,17 @@ public class MainActivity extends AppCompatActivity {
             if (streamUrl.isEmpty()) return null;
             String mimeType = chosen.optString("mimeType", "audio/mp4").split(";")[0].trim();
             long contentLen = chosen.optLong("contentLength", 0L);
-            return new ResolvedAudio(streamUrl, mimeType, contentLen, VISIONOS_UA, "");
+            return new ResolvedAudio(streamUrl, mimeType, contentLen, ua, "");
         } catch (Exception e) {
             lastFullAudioError = "YT err: " + e.getMessage();
             return null;
         }
+    }
+
+    private ResolvedAudio resolveYoutubeWithFallback(String videoId) {
+        ResolvedAudio res = resolveYoutubePlayerAudio(videoId, true);
+        if (res == null) res = resolveYoutubePlayerAudio(videoId, false);
+        return res;
     }
 
     private ResolvedAudio resolveJioSaavnAudio(String query) {
@@ -1081,12 +1102,12 @@ public class MainActivity extends AppCompatActivity {
 
         ResolvedAudio resolved = null;
         if (videoId != null && videoId.length() == 11) {
-            resolved = resolveYoutubeVisionOsAudio(videoId);
+            resolved = resolveYoutubeWithFallback(videoId);
         }
         if (resolved == null && query != null && !query.trim().isEmpty()) {
             List<String> candidates = searchYoutubeVideoIdsNative(query);
             for (String vid : candidates) {
-                resolved = resolveYoutubeVisionOsAudio(vid);
+                resolved = resolveYoutubeWithFallback(vid);
                 if (resolved != null) break;
             }
             if (candidates.isEmpty() && lastFullAudioError.isEmpty()) {
