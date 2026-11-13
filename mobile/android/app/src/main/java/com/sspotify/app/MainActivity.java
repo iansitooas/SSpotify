@@ -4,13 +4,16 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
@@ -52,7 +55,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.18";
+    private static final String DEFAULT_VERSION = "1.5.19";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -73,6 +76,9 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private ScheduledExecutorService otaScheduler;
     private static volatile MainActivity activeInstance;
+    private volatile File pendingApkFile = null;
+    private volatile String pendingApkVersion = "";
+    private volatile boolean apkDownloadInProgress = false;
 
     public static void dispatchMediaActionToWeb(final String action, final long value) {
         MainActivity inst = activeInstance;
@@ -167,6 +173,16 @@ public class MainActivity extends AppCompatActivity {
         public String getAppVersion() {
             SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
             return prefs.getString(KEY_OTA_VERSION, DEFAULT_VERSION);
+        }
+
+        @JavascriptInterface
+        public String getPendingApkVersion() {
+            return (pendingApkFile != null && pendingApkFile.exists()) ? pendingApkVersion : "";
+        }
+
+        @JavascriptInterface
+        public void installPendingApkUpdate() {
+            runOnUiThread(() -> installDownloadedApk());
         }
 
         @JavascriptInterface
@@ -594,9 +610,110 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private long getInstalledVersionCode() {
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return pi.getLongVersionCode();
+            }
+            return pi.versionCode;
+        } catch (Exception e) {
+            return 1L;
+        }
+    }
+
+    private void installDownloadedApk() {
+        File apk = pendingApkFile;
+        if (apk == null || !apk.exists()) return;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+                webView.evaluateJavascript("if (window.showToast) window.showToast('Activa \"Instalar apps desconocidas\" para actualizar SSpotify');", null);
+                Intent permIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(permIntent);
+                return;
+            }
+            Uri apkUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+        } catch (Exception e) {
+            webView.evaluateJavascript("if (window.showToast) window.showToast('No se pudo abrir el instalador de actualización');", null);
+        }
+    }
+
+    private void downloadApkUpdateInBackground(final String apkUrl, final String apkVersion, final boolean openWhenReady) {
+        if (apkUrl == null || apkUrl.isEmpty() || apkDownloadInProgress) return;
+        File updateDir = new File(getCacheDir(), "apk_updates");
+        if (!updateDir.exists()) updateDir.mkdirs();
+        File targetApk = new File(updateDir, "SSpotify-" + apkVersion + ".apk");
+        if (targetApk.exists() && targetApk.length() > 1000000L) {
+            pendingApkFile = targetApk;
+            pendingApkVersion = apkVersion;
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.evaluateJavascript("if (window.onApkUpdateReady) window.onApkUpdateReady('" + apkVersion + "');", null);
+                }
+                if (openWhenReady) installDownloadedApk();
+            });
+            return;
+        }
+
+        apkDownloadInProgress = true;
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                File tmpApk = new File(updateDir, "SSpotify-" + apkVersion + ".apk.tmp");
+                if (tmpApk.exists()) tmpApk.delete();
+
+                conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                if (conn.getResponseCode() >= 400) return;
+
+                InputStream in = conn.getInputStream();
+                FileOutputStream out = new FileOutputStream(tmpApk);
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                out.flush();
+                out.close();
+                in.close();
+
+                if (tmpApk.length() > 1000000L) {
+                    File[] oldFiles = updateDir.listFiles();
+                    if (oldFiles != null) {
+                        for (File f : oldFiles) {
+                            if (!f.equals(tmpApk) && !f.equals(targetApk)) f.delete();
+                        }
+                    }
+                    if (targetApk.exists()) targetApk.delete();
+                    if (tmpApk.renameTo(targetApk)) {
+                        pendingApkFile = targetApk;
+                        pendingApkVersion = apkVersion;
+                        runOnUiThread(() -> {
+                            if (webView != null) {
+                                webView.evaluateJavascript("if (window.onApkUpdateReady) window.onApkUpdateReady('" + apkVersion + "');", null);
+                            }
+                            if (openWhenReady) installDownloadedApk();
+                        });
+                    }
+                } else {
+                    tmpApk.delete();
+                }
+            } catch (Exception ignored) {
+            } finally {
+                apkDownloadInProgress = false;
+                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }).start();
+    }
+
     /**
-     * Comprueba y descarga actualizaciones Over-The-Air de SSpotify directamente de GitHub
-     * sin necesidad de reinstalar el archivo APK.
+     * Comprueba y descarga actualizaciones Over-The-Air y APK completas de SSpotify directamente
+     * sin depender de enlaces privados.
      */
     private void checkOtaUpdates(boolean manualTrigger) {
         new Thread(() -> {
@@ -617,6 +734,15 @@ public class MainActivity extends AppCompatActivity {
 
                     JSONObject json = new JSONObject(sb.toString());
                     String remoteVersion = json.optString("version", DEFAULT_VERSION);
+                    String remoteApkVersion = json.optString("apkVersion", remoteVersion);
+                    long remoteApkCode = json.optLong("apkVersionCode", 0L);
+                    String remoteApkUrl = json.optString("apkUrl", "https://github.com/iansitooas/SSpotify-App/releases/latest/download/SSpotify.apk");
+
+                    boolean needsApkUpdate = remoteApkCode > getInstalledVersionCode();
+                    if (needsApkUpdate) {
+                        downloadApkUpdateInBackground(remoteApkUrl, remoteApkVersion, manualTrigger);
+                    }
+
                     SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
                     String currentVersion = prefs.getString(KEY_OTA_VERSION, DEFAULT_VERSION);
 
@@ -651,15 +777,17 @@ public class MainActivity extends AppCompatActivity {
                                 if (tempFile.renameTo(targetFile)) {
                                     prefs.edit().putString(KEY_OTA_VERSION, remoteVersion).apply();
                                     runOnUiThread(() -> {
-                                        webView.evaluateJavascript(
-                                                "if (window.onOtaUpdateReady) { window.onOtaUpdateReady('" + remoteVersion + "'); }",
-                                                null
-                                        );
+                                        if (!needsApkUpdate && webView != null) {
+                                            webView.evaluateJavascript(
+                                                    "if (window.onOtaUpdateReady) { window.onOtaUpdateReady('" + remoteVersion + "'); }",
+                                                    null
+                                            );
+                                        }
                                     });
                                 }
                             }
                         }
-                    } else if (manualTrigger) {
+                    } else if (manualTrigger && !needsApkUpdate) {
                         runOnUiThread(() -> {
                             webView.evaluateJavascript(
                                     "if (window.showToast) { window.showToast('✓ SSpotify ya está actualizado (v" + currentVersion + ")'); }",
@@ -1285,6 +1413,27 @@ public class MainActivity extends AppCompatActivity {
                 }
                 headers.put("X-SSpotify-Error", lastFullAudioError);
                 return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
+            }
+
+            boolean isDownloadRequest = "1".equals(uri.getQueryParameter("dl"));
+            if (!isDownloadRequest) {
+                // Streaming directo instantáneo cuando <audio> no envía Range: no bloquear esperando descarga completa
+                triggerBackgroundFullAudioCache(audio, cacheKey);
+                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", audio.userAgent);
+                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(12000);
+                int code = conn.getResponseCode();
+                if (code < 400) {
+                    Map<String, String> streamHeaders = new HashMap<>(headers);
+                    streamHeaders.put("Accept-Ranges", "bytes");
+                    String cl = conn.getHeaderField("Content-Length");
+                    if (cl != null) streamHeaders.put("Content-Length", cl);
+                    return new WebResourceResponse(mime, null, 200, "OK", streamHeaders, conn.getInputStream());
+                }
+                try { conn.disconnect(); } catch (Exception ignored) {}
             }
 
             // Descarga completa verificada a disco antes de entregar el stream a WebView fetch()

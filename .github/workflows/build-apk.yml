@@ -125,7 +125,8 @@ jobs:
           PUB_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
           VER=$(node -e "console.log(require('./package.json').version)")
-          echo "Versión detectada: $VER"
+          APK_CODE=$(node -e "const fs=require('fs');const g=fs.readFileSync('mobile/android/app/build.gradle','utf8');const m=g.match(/versionCode\s+(\d+)/);console.log(m?m[1]:'0');")
+          echo "Versión detectada: $VER (APK versionCode: $APK_CODE)"
 
           # 1. Release en repo privado (respaldo)
           GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh release create "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe \
@@ -138,7 +139,7 @@ jobs:
             mkdir -p pub-repo/docs/ota
             cp dist-site/README.md pub-repo/README.md
             cp dist-site/docs/index.html pub-repo/docs/index.html
-            printf '{"version":"%s"}\n' "$VER" > pub-repo/docs/ota/version.json
+            printf '{"version":"%s","apkVersion":"%s","apkVersionCode":%s,"apkUrl":"https://github.com/iansitooas/SSpotify-App/releases/latest/download/SSpotify.apk"}\n' "$VER" "$VER" "$APK_CODE" > pub-repo/docs/ota/version.json
             cp mobile/www/index.html pub-repo/docs/ota/mobile.html
 
             cd pub-repo

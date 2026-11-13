@@ -13,8 +13,6 @@ import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
-import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.IBinder;
@@ -50,8 +48,6 @@ public class MediaPlaybackService extends Service {
 
     private MediaSessionCompat mediaSession;
     private NotificationManager notificationManager;
-    private AudioManager audioManager;
-    private AudioFocusRequest audioFocusRequest;
     private PowerManager.WakeLock wakeLock;
 
     private String currentTitle = "SSpotify";
@@ -63,12 +59,6 @@ public class MediaPlaybackService extends Service {
     private long currentPositionMs = 0L;
     private long currentDurationMs = 0L;
     private boolean foregroundActive = false;
-
-    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            MainActivity.dispatchMediaActionToWeb("pause", -1L);
-        }
-    };
 
     private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
         @Override
@@ -83,7 +73,6 @@ public class MediaPlaybackService extends Service {
     public void onCreate() {
         super.onCreate();
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
         defaultBitmap = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher);
         createNotificationChannel();
 
@@ -149,25 +138,10 @@ public class MediaPlaybackService extends Service {
         }
     }
 
+    // Chromium WebView gestiona AudioFocus nativamente; solicitar un segundo foco aquí causaría AUDIOFOCUS_LOSS mutuo
     private void requestFocusAndWakeLock(boolean playing) {
         try {
             if (playing) {
-                if (audioManager != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        if (audioFocusRequest == null) {
-                            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                                    .setAudioAttributes(new AudioAttributes.Builder()
-                                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                                            .build())
-                                    .setOnAudioFocusChangeListener(focusChangeListener)
-                                    .build();
-                        }
-                        audioManager.requestAudioFocus(audioFocusRequest);
-                    } else {
-                        audioManager.requestAudioFocus(focusChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN);
-                    }
-                }
                 if (wakeLock != null && !wakeLock.isHeld()) {
                     wakeLock.acquire(4 * 60 * 60 * 1000L);
                 }
@@ -397,11 +371,6 @@ public class MediaPlaybackService extends Service {
 
     private void stopPlaybackNotification() {
         requestFocusAndWakeLock(false);
-        try {
-            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                audioManager.abandonAudioFocusRequest(audioFocusRequest);
-            }
-        } catch (Exception ignored) {}
         foregroundActive = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
