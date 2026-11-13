@@ -55,7 +55,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.21";
+    private static final String DEFAULT_VERSION = "1.5.22";
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -941,6 +941,12 @@ public class MainActivity extends AppCompatActivity {
             Matcher vm = Pattern.compile("\"visitorData\":\"([^\"]+)\"").matcher(embedHtml);
             if (vm.find()) visitorData = vm.group(1);
             if (visitorData.isEmpty()) visitorData = cachedVisitorData;
+            if (visitorData.isEmpty()) {
+                String homeHtml = httpGetRaw("https://www.youtube.com/", CHROME_UA);
+                Matcher hm = Pattern.compile("\"visitorData\":\"([^\"]+)\"").matcher(homeHtml);
+                if (hm.find()) visitorData = hm.group(1);
+            }
+            if (!visitorData.isEmpty()) cachedVisitorData = visitorData;
 
             String ua = useIos ? IOS_UA : VISIONOS_UA;
             JSONObject client = new JSONObject();
@@ -1057,9 +1063,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private ResolvedAudio resolveYoutubeWithFallback(String videoId) {
-        ResolvedAudio res = resolveYoutubePlayerAudio(videoId, true);
-        if (res == null) res = resolveYoutubePlayerAudio(videoId, false);
-        return res;
+        // VISIONOS soporta descarga completa y rangos vía ?range= sin HTTP 403 en el 2do chunk (a diferencia de IOS).
+        return resolveYoutubePlayerAudio(videoId, false);
     }
 
     private ResolvedAudio resolveJioSaavnAudio(String query) {
@@ -1152,6 +1157,28 @@ public class MainActivity extends AppCompatActivity {
         t.start();
     }
 
+    private HttpURLConnection openAudioRangeConnection(ResolvedAudio audio, long start, long end, int readTimeoutMs) throws IOException {
+        String targetUrl = audio.url;
+        boolean isGoogleVideo = targetUrl != null && targetUrl.contains("googlevideo.com");
+        if (isGoogleVideo && start >= 0L) {
+            String base = targetUrl.replaceAll("([?&])range=[^&]*", "$1").replaceAll("[?&]$", "");
+            String sep = base.contains("?") ? "&" : "?";
+            targetUrl = end >= start
+                    ? (base + sep + "range=" + start + "-" + end)
+                    : (base + sep + "range=" + start + "-");
+        }
+        HttpURLConnection conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setRequestProperty("User-Agent", audio.userAgent);
+        if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
+        if (!isGoogleVideo && start >= 0L) {
+            conn.setRequestProperty("Range", end >= start ? ("bytes=" + start + "-" + end) : ("bytes=" + start + "-"));
+        }
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(readTimeoutMs);
+        return conn;
+    }
+
     private File downloadFullAudioToCacheFile(ResolvedAudio audio, String cacheKey) {
         Object lock = cacheKeyLocks.computeIfAbsent(cacheKey, k -> new Object());
         synchronized (lock) {
@@ -1177,85 +1204,71 @@ public class MainActivity extends AppCompatActivity {
                 File tmpFile = new File(dir, safeName + ".tmp");
                 if (tmpFile.exists()) tmpFile.delete();
 
-            FileOutputStream fos = new FileOutputStream(tmpFile);
-            byte[] buf = new byte[32768];
-            long totalDownloaded = 0L;
+                FileOutputStream fos = new FileOutputStream(tmpFile);
+                byte[] buf = new byte[32768];
+                long totalDownloaded = 0L;
+                boolean isGoogleVideo = audio.url != null && audio.url.contains("googlevideo.com");
 
-            if (audio.contentLength > 0L) {
-                final long CHUNK_SIZE = 1048576L;
-                long pos = 0L;
-                while (pos < audio.contentLength) {
-                    long end = Math.min(audio.contentLength - 1L, pos + CHUNK_SIZE - 1L);
-                    boolean chunkOk = false;
-                    for (int retry = 0; retry < 3 && !chunkOk; retry++) {
-                        HttpURLConnection conn = null;
-                        InputStream is = null;
-                        try {
-                            conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                            conn.setInstanceFollowRedirects(true);
-                            conn.setRequestProperty("User-Agent", audio.userAgent);
-                            if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                            conn.setRequestProperty("Range", "bytes=" + pos + "-" + end);
-                            conn.setConnectTimeout(12000);
-                            conn.setReadTimeout(12000);
-                            int code = conn.getResponseCode();
-                            if (code >= 400) {
-                                lastFullAudioError = "Chunk HTTP " + code + " at " + pos;
-                                continue;
+                if (audio.contentLength > 0L) {
+                    final long chunkSize = isGoogleVideo ? audio.contentLength : 1048576L;
+                    long pos = 0L;
+                    int stalls = 0;
+                    while (pos < audio.contentLength) {
+                        long end = Math.min(audio.contentLength - 1L, pos + chunkSize - 1L);
+                        boolean stepOk = false;
+                        for (int retry = 0; retry < 3 && !stepOk; retry++) {
+                            HttpURLConnection conn = null;
+                            InputStream is = null;
+                            try {
+                                conn = openAudioRangeConnection(audio, pos, end, 15000);
+                                int code = conn.getResponseCode();
+                                if (code >= 400) {
+                                    lastFullAudioError = "Chunk HTTP " + code + " at " + pos;
+                                    continue;
+                                }
+                                is = conn.getInputStream();
+                                int n;
+                                long gotHere = 0L;
+                                while ((n = is.read(buf)) != -1) {
+                                    fos.write(buf, 0, n);
+                                    pos += n;
+                                    gotHere += n;
+                                    totalDownloaded += n;
+                                }
+                                if (gotHere > 0L) {
+                                    stepOk = true;
+                                }
+                            } catch (Exception ex) {
+                                lastFullAudioError = "Chunk err: " + ex.getMessage();
+                            } finally {
+                                if (is != null) try { is.close(); } catch (Exception ignored) {}
+                                if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
                             }
-                            is = conn.getInputStream();
-                            int n;
-                            long expectedChunk = (end - pos) + 1L;
-                            long gotChunk = 0L;
-                            while ((n = is.read(buf)) != -1) {
-                                fos.write(buf, 0, n);
-                                pos += n;
-                                gotChunk += n;
-                                totalDownloaded += n;
-                            }
-                            if (gotChunk > 0 && pos >= Math.min(audio.contentLength, pos)) {
-                                chunkOk = true;
-                            }
-                            if (gotChunk < expectedChunk && retry < 2 && pos < audio.contentLength) {
-                                // Continúa desde el nuevo pos actualizado
-                                chunkOk = true;
-                            }
-                        } catch (Exception ex) {
-                            lastFullAudioError = "Chunk err: " + ex.getMessage();
-                        } finally {
-                            if (is != null) try { is.close(); } catch (Exception ignored) {}
-                            if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
+                        }
+                        if (!stepOk || ++stalls > 16) {
+                            fos.close();
+                            tmpFile.delete();
+                            return null;
                         }
                     }
-                    if (!chunkOk) {
+                } else {
+                    HttpURLConnection conn = openAudioRangeConnection(audio, -1L, -1L, 15000);
+                    int code = conn.getResponseCode();
+                    if (code >= 400) {
+                        lastFullAudioError = "Direct HTTP " + code;
                         fos.close();
                         tmpFile.delete();
                         return null;
                     }
+                    InputStream is = conn.getInputStream();
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        fos.write(buf, 0, n);
+                        totalDownloaded += n;
+                    }
+                    is.close();
+                    conn.disconnect();
                 }
-            } else {
-                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", audio.userAgent);
-                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(15000);
-                int code = conn.getResponseCode();
-                if (code >= 400) {
-                    lastFullAudioError = "Direct HTTP " + code;
-                    fos.close();
-                    tmpFile.delete();
-                    return null;
-                }
-                InputStream is = conn.getInputStream();
-                int n;
-                while ((n = is.read(buf)) != -1) {
-                    fos.write(buf, 0, n);
-                    totalDownloaded += n;
-                }
-                is.close();
-                conn.disconnect();
-            }
 
                 fos.flush();
                 fos.close();
@@ -1412,8 +1425,28 @@ public class MainActivity extends AppCompatActivity {
                 return serveLocalRangeResponse(cachedFile, mime, rangeHeader, headers);
             }
 
+            // 2. Para YouTube googlevideo, descargar completo en 1 petición ?range=0-(len-1) (~0.2-0.8s) y servir local 100% estable.
+            // Esto evita por completo los HTTP 403 en 2do Range/chunk y cortes antes de 1 segundo en Android WebView.
+            boolean isGoogleVideo = audio.url != null && audio.url.contains("googlevideo.com");
+            if (isGoogleVideo && audio.contentLength > 0L && audio.contentLength <= 35L * 1024L * 1024L) {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    if (attempt == 1) {
+                        fullAudioCache.remove(cacheKey);
+                        ResolvedAudio refreshed = resolveOrGetCachedAudio(videoId, query);
+                        if (refreshed == null) break;
+                        audio = refreshed;
+                        mime = (audio.mimeType != null && !audio.mimeType.trim().isEmpty()) ? audio.mimeType.split(";")[0].trim() : "audio/mp4";
+                    }
+                    File ytCached = downloadFullAudioToCacheFile(audio, cacheKey);
+                    if (ytCached != null && ytCached.exists()) {
+                        return serveLocalRangeResponse(ytCached, mime, rangeHeader, headers);
+                    }
+                }
+                headers.put("X-SSpotify-Error", lastFullAudioError);
+                return new WebResourceResponse("text/plain", "UTF-8", 502, "Upstream Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
+            }
+
             if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-                // Pre-descargar en segundo plano mientras reproduce para que próximos saltos de tiempo lean 100% desde disco local
                 triggerBackgroundFullAudioCache(audio, cacheKey);
 
                 String spec = rangeHeader.substring(6).split(",")[0].trim();
@@ -1443,14 +1476,7 @@ public class MainActivity extends AppCompatActivity {
 
                     HttpURLConnection conn = null;
                     try {
-                        conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                        conn.setInstanceFollowRedirects(true);
-                        conn.setRequestProperty("User-Agent", audio.userAgent);
-                        if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                        conn.setRequestProperty("Range", end >= start ? ("bytes=" + start + "-" + end) : ("bytes=" + start + "-"));
-                        conn.setConnectTimeout(12000);
-                        conn.setReadTimeout(12000);
-
+                        conn = openAudioRangeConnection(audio, start, end, 12000);
                         int code = conn.getResponseCode();
                         if (code >= 400) {
                             lastFullAudioError = "Stream range HTTP " + code;
@@ -1459,18 +1485,26 @@ public class MainActivity extends AppCompatActivity {
                         }
                         Map<String, String> rangeHeaders = new HashMap<>(headers);
                         String contentRange = conn.getHeaderField("Content-Range");
-                        if (contentRange != null) rangeHeaders.put("Content-Range", contentRange);
+                        if (contentRange != null) {
+                            rangeHeaders.put("Content-Range", contentRange);
+                        } else if (audio.contentLength > 0L && end >= start) {
+                            rangeHeaders.put("Content-Range", "bytes " + start + "-" + end + "/" + audio.contentLength);
+                        }
                         String cl = conn.getHeaderField("Content-Length");
-                        if (cl != null) rangeHeaders.put("Content-Length", cl);
+                        if (cl != null) {
+                            rangeHeaders.put("Content-Length", cl);
+                        } else if (end >= start) {
+                            rangeHeaders.put("Content-Length", String.valueOf((end - start) + 1L));
+                        }
                         rangeHeaders.put("Accept-Ranges", "bytes");
-                        return new WebResourceResponse(mime, null, code, code == 206 ? "Partial Content" : "OK", rangeHeaders, conn.getInputStream());
+                        int outCode = (code == 206 || rangeHeaders.containsKey("Content-Range")) ? 206 : 200;
+                        return new WebResourceResponse(mime, null, outCode, outCode == 206 ? "Partial Content" : "OK", rangeHeaders, conn.getInputStream());
                     } catch (Exception ioEx) {
                         lastFullAudioError = "Range err: " + ioEx.getMessage();
                         if (conn != null) try { conn.disconnect(); } catch (Exception ignored) {}
                     }
                 }
 
-                // Último fallback: descargar a disco local y servir rango directo si upstream rechazó streaming parcial
                 File fallbackFile = downloadFullAudioToCacheFile(audio, cacheKey);
                 if (fallbackFile != null && fallbackFile.exists()) {
                     return serveLocalRangeResponse(fallbackFile, mime, rangeHeader, headers);
@@ -1481,14 +1515,8 @@ public class MainActivity extends AppCompatActivity {
 
             boolean isDownloadRequest = "1".equals(uri.getQueryParameter("dl"));
             if (!isDownloadRequest) {
-                // Streaming directo instantáneo cuando <audio> no envía Range: no bloquear esperando descarga completa
                 triggerBackgroundFullAudioCache(audio, cacheKey);
-                HttpURLConnection conn = (HttpURLConnection) new URL(audio.url).openConnection();
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", audio.userAgent);
-                if (audio.referer != null && !audio.referer.isEmpty()) conn.setRequestProperty("Referer", audio.referer);
-                conn.setConnectTimeout(12000);
-                conn.setReadTimeout(12000);
+                HttpURLConnection conn = openAudioRangeConnection(audio, audio.contentLength > 0L ? 0L : -1L, audio.contentLength > 0L ? (audio.contentLength - 1L) : -1L, 12000);
                 int code = conn.getResponseCode();
                 if (code < 400) {
                     Map<String, String> streamHeaders = new HashMap<>(headers);
