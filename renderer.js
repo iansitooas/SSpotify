@@ -812,7 +812,7 @@ function renderAll() {
   }
 }
 
-// ==================== REPRODUCTOR DE AUDIO + SMART VOLUME (-14 LUFS) & VISUALIZADOR ====================
+// ==================== REPRODUCTOR DE AUDIO + SMART VOLUME (-16 LUFS) & VISUALIZADOR ====================
 let audioCtx = null;
 let analyser = null;
 let loudnessAnalyser = null;
@@ -828,8 +828,8 @@ if (!Number.isFinite(currentMasterVolume) || currentMasterVolume < 0 || currentM
   currentMasterVolume = 0.9;
 }
 
-const TARGET_DBFS = -14.0;
-const GAIN_CACHE_KEY = 'sspotify_track_norm_gains_v1';
+const TARGET_DBFS = -16.0;
+const GAIN_CACHE_KEY = 'sspotify_track_norm_gains_v2';
 let trackGainCache = {};
 try {
   trackGainCache = JSON.parse(localStorage.getItem(GAIN_CACHE_KEY) || '{}') || {};
@@ -905,7 +905,7 @@ function applySmartVolumeSettings() {
   if (!audioCtx || !compressorNode || !makeupGainNode) return;
   const now = audioCtx.currentTime;
   if (isSmartVolumeEnabled) {
-    // Limitador de seguridad transparente para evitar saturación al nivelar a -14 dBFS
+    // Limitador de seguridad transparente para evitar saturación al nivelar a -16 dBFS
     compressorNode.threshold.setValueAtTime(-2.0, now);
     compressorNode.knee.setValueAtTime(6, now);
     compressorNode.ratio.setValueAtTime(12, now);
@@ -947,7 +947,7 @@ function initVisualizer() {
 
     applySmartVolumeSettings();
 
-    // Flujo: Fuente -> Analizador (RMS crudo) -> Auto-Gain (-14 dBFS) -> Limitador -> Volumen Usuario -> Salida
+    // Flujo: Fuente -> Analizador (RMS crudo) -> Auto-Gain (-16 dBFS) -> Limitador -> Volumen Usuario -> Salida
     source.connect(analyser);
     analyser.connect(loudnessAnalyser);
     loudnessAnalyser.connect(makeupGainNode);

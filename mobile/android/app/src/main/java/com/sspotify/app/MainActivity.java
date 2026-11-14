@@ -8,8 +8,10 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.media.MediaCodec;
+import android.media.MediaCodecInfo;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
+import android.media.MediaMuxer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -60,7 +62,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "1.5.24";
+    private static final String DEFAULT_VERSION = "1.5.25";
+    private static final double TARGET_DBFS = -16.0;
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -1290,7 +1293,10 @@ public class MainActivity extends AppCompatActivity {
     private File getExistingLocalCacheFile(String cacheKey) {
         try {
             File dir = new File(getCacheDir(), "fullaudio_cache");
-            File f = new File(dir, Integer.toHexString(cacheKey.hashCode()) + ".m4a");
+            String hash = Integer.toHexString(cacheKey.hashCode());
+            File norm = new File(dir, hash + ".norm16.m4a");
+            if (isCompleteCacheFile(norm, 0L)) return norm;
+            File f = new File(dir, hash + ".m4a");
             if (isCompleteCacheFile(f, 0L)) return f;
         } catch (Exception ignored) {}
         return null;
@@ -1357,12 +1363,8 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private float[] measureFileLoudnessParams(File file, String cacheKey) {
-        if (cacheKey != null) {
-            float[] cached = loudnessParamCache.get(cacheKey);
-            if (cached != null) return cached;
-        }
-        float[] fallback = new float[]{0.78f, 0f};
+    private double measureFileLoudnessDbfs(File file) {
+        if (file == null || !file.exists() || file.length() <= 8192L) return Double.NaN;
         MediaExtractor extractor = null;
         MediaCodec codec = null;
         try {
@@ -1379,12 +1381,12 @@ public class MainActivity extends AppCompatActivity {
                     break;
                 }
             }
-            if (audioIdx < 0 || fmt == null) return fallback;
+            if (audioIdx < 0 || fmt == null) return Double.NaN;
             extractor.selectTrack(audioIdx);
             long durUs = fmt.containsKey(MediaFormat.KEY_DURATION) ? fmt.getLong(MediaFormat.KEY_DURATION) : 0L;
-            if (durUs > 8_000_000L) {
-                extractor.seekTo(5_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
-            }
+            long[] windows = (durUs > 24_000_000L)
+                    ? new long[]{durUs / 5L, durUs / 2L, (durUs * 3L) / 4L}
+                    : (durUs > 8_000_000L ? new long[]{3_000_000L} : new long[]{0L});
 
             String mime = fmt.getString(MediaFormat.KEY_MIME);
             codec = MediaCodec.createDecoderByType(mime);
@@ -1394,67 +1396,59 @@ public class MainActivity extends AppCompatActivity {
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             double sumSq = 0.0;
             long activeSamples = 0L;
-            boolean inputDone = false;
-            int outFrames = 0;
-            long deadlineMs = System.currentTimeMillis() + 900L;
+            long deadlineMs = System.currentTimeMillis() + 950L;
 
-            while (outFrames < 120 && System.currentTimeMillis() < deadlineMs) {
-                if (!inputDone) {
-                    int inIdx = codec.dequeueInputBuffer(8000L);
-                    if (inIdx >= 0) {
-                        ByteBuffer inBuf = codec.getInputBuffer(inIdx);
-                        if (inBuf != null) {
-                            int sz = extractor.readSampleData(inBuf, 0);
-                            if (sz < 0) {
-                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
-                                inputDone = true;
-                            } else {
-                                codec.queueInputBuffer(inIdx, 0, sz, Math.max(0L, extractor.getSampleTime()), 0);
-                                extractor.advance();
-                            }
-                        }
-                    }
+            for (long seekUs : windows) {
+                if (System.currentTimeMillis() >= deadlineMs) break;
+                if (seekUs > 0L) {
+                    extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                    codec.flush();
                 }
-                int outIdx = codec.dequeueOutputBuffer(info, 8000L);
-                if (outIdx >= 0) {
-                    ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset);
-                        outBuf.limit(info.offset + info.size);
-                        outBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
-                        while (outBuf.remaining() >= 2) {
-                            short s = outBuf.getShort();
-                            double norm = s / 32768.0;
-                            if (Math.abs(norm) > 0.005) {
-                                sumSq += norm * norm;
-                                activeSamples++;
+                boolean inputDone = false;
+                int winFrames = 0;
+                while (winFrames < 45 && System.currentTimeMillis() < deadlineMs) {
+                    if (!inputDone) {
+                        int inIdx = codec.dequeueInputBuffer(8000L);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                            if (inBuf != null) {
+                                int sz = extractor.readSampleData(inBuf, 0);
+                                if (sz < 0) {
+                                    codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                    inputDone = true;
+                                } else {
+                                    codec.queueInputBuffer(inIdx, 0, sz, Math.max(0L, extractor.getSampleTime()), 0);
+                                    extractor.advance();
+                                }
                             }
                         }
-                        outFrames++;
                     }
-                    codec.releaseOutputBuffer(outIdx, false);
-                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    int outIdx = codec.dequeueOutputBuffer(info, 8000L);
+                    if (outIdx >= 0) {
+                        ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                        if (outBuf != null && info.size > 0) {
+                            outBuf.position(info.offset);
+                            outBuf.limit(info.offset + info.size);
+                            outBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                            while (outBuf.remaining() >= 2) {
+                                short s = outBuf.getShort();
+                                double norm = s / 32768.0;
+                                if (Math.abs(norm) > 0.005) {
+                                    sumSq += norm * norm;
+                                    activeSamples++;
+                                }
+                            }
+                            winFrames++;
+                        }
+                        codec.releaseOutputBuffer(outIdx, false);
+                        if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    }
                 }
             }
 
             if (activeSamples > 200L) {
                 double rms = Math.sqrt(sumSq / activeSamples);
-                double rmsDb = 20.0 * Math.log10(Math.max(1e-5, rms));
-                if (rmsDb > -45.0) {
-                    double diffDb = -16.0 - rmsDb;
-                    float vol;
-                    float boostMb;
-                    if (diffDb <= 0.0) {
-                        vol = (float) Math.max(0.28, Math.min(1.0, Math.pow(10.0, diffDb / 20.0)));
-                        boostMb = 0f;
-                    } else {
-                        vol = 1.0f;
-                        boostMb = (float) Math.min(900.0, Math.round(diffDb * 100.0));
-                    }
-                    float[] res = new float[]{vol, boostMb};
-                    if (cacheKey != null) loudnessParamCache.put(cacheKey, res);
-                    return res;
-                }
+                return 20.0 * Math.log10(Math.max(1e-5, rms));
             }
         } catch (Throwable ignored) {
         } finally {
@@ -1466,7 +1460,256 @@ public class MainActivity extends AppCompatActivity {
                 try { extractor.release(); } catch (Exception ignored) {}
             }
         }
+        return Double.NaN;
+    }
+
+    private float[] measureFileLoudnessParams(File file, String cacheKey) {
+        if (cacheKey != null) {
+            float[] cached = loudnessParamCache.get(cacheKey);
+            if (cached != null) return cached;
+        }
+        float[] fallback = new float[]{0.78f, 0f};
+        double rmsDb = measureFileLoudnessDbfs(file);
+        if (!Double.isNaN(rmsDb) && rmsDb > -45.0) {
+            double diffDb = TARGET_DBFS - rmsDb;
+            float vol;
+            float boostMb;
+            if (diffDb <= 0.0) {
+                vol = (float) Math.max(0.28, Math.min(1.0, Math.pow(10.0, diffDb / 20.0)));
+                boostMb = 0f;
+            } else {
+                vol = 1.0f;
+                boostMb = (float) Math.min(900.0, Math.round(diffDb * 100.0));
+            }
+            float[] res = new float[]{vol, boostMb};
+            if (cacheKey != null) loudnessParamCache.put(cacheKey, res);
+            return res;
+        }
         return fallback;
+    }
+
+    private boolean drainAacEncoder(MediaCodec encoder, MediaMuxer muxer, int[] muxTrackRef, boolean[] muxStartedRef, MediaCodec.BufferInfo encInfo, long timeoutUs) {
+        boolean sawEos = false;
+        while (true) {
+            int outIdx = encoder.dequeueOutputBuffer(encInfo, timeoutUs);
+            if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                break;
+            } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (!muxStartedRef[0]) {
+                    muxTrackRef[0] = muxer.addTrack(encoder.getOutputFormat());
+                    muxer.start();
+                    muxStartedRef[0] = true;
+                }
+            } else if (outIdx >= 0) {
+                ByteBuffer outBuf = encoder.getOutputBuffer(outIdx);
+                if (outBuf != null && encInfo.size > 0 && (encInfo.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxStartedRef[0]) {
+                    outBuf.position(encInfo.offset);
+                    outBuf.limit(encInfo.offset + encInfo.size);
+                    muxer.writeSampleData(muxTrackRef[0], outBuf, encInfo);
+                }
+                encoder.releaseOutputBuffer(outIdx, false);
+                if ((encInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    sawEos = true;
+                    break;
+                }
+            }
+        }
+        return sawEos;
+    }
+
+    private File normalizeM4aFileToTargetDbfs(File srcFile, String cacheKey) {
+        if (srcFile == null || !srcFile.exists() || srcFile.length() <= 50000L) return srcFile;
+        String safeKey = cacheKey != null ? cacheKey : srcFile.getName();
+        File normFile = new File(srcFile.getParentFile(), Integer.toHexString(safeKey.hashCode()) + ".norm16.m4a");
+        if (isCompleteCacheFile(normFile, 0L)) return normFile;
+
+        double rmsDb = measureFileLoudnessDbfs(srcFile);
+        if (Double.isNaN(rmsDb) || rmsDb <= -45.0 || Math.abs(TARGET_DBFS - rmsDb) <= 0.8) {
+            return srcFile;
+        }
+
+        final double gain = Math.max(0.25, Math.min(3.0, Math.pow(10.0, (TARGET_DBFS - rmsDb) / 20.0)));
+        Object lock = cacheKeyLocks.computeIfAbsent(safeKey, k -> new Object());
+        synchronized (lock) {
+            if (isCompleteCacheFile(normFile, 0L)) return normFile;
+            File tmpNorm = new File(srcFile.getParentFile(), normFile.getName() + ".tmp");
+            if (tmpNorm.exists()) tmpNorm.delete();
+
+            MediaExtractor extractor = null;
+            MediaCodec decoder = null;
+            MediaCodec encoder = null;
+            MediaMuxer muxer = null;
+            int[] muxTrackRef = new int[]{-1};
+            boolean[] muxStartedRef = new boolean[]{false};
+
+            try {
+                extractor = new MediaExtractor();
+                extractor.setDataSource(srcFile.getAbsolutePath());
+                int audioIdx = -1;
+                MediaFormat inFmt = null;
+                for (int i = 0; i < extractor.getTrackCount(); i++) {
+                    MediaFormat f = extractor.getTrackFormat(i);
+                    String m = f.getString(MediaFormat.KEY_MIME);
+                    if (m != null && m.startsWith("audio/")) {
+                        audioIdx = i;
+                        inFmt = f;
+                        break;
+                    }
+                }
+                if (audioIdx < 0 || inFmt == null) return srcFile;
+                extractor.selectTrack(audioIdx);
+
+                int sampleRate = inFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE) ? inFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) : 44100;
+                int channels = inFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT) ? inFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) : 2;
+                String inMime = inFmt.getString(MediaFormat.KEY_MIME);
+                decoder = MediaCodec.createDecoderByType(inMime);
+                decoder.configure(inFmt, null, null, 0);
+                decoder.start();
+
+                MediaCodec.BufferInfo decInfo = new MediaCodec.BufferInfo();
+                MediaCodec.BufferInfo encInfo = new MediaCodec.BufferInfo();
+                boolean inputDone = false;
+                boolean decodeDone = false;
+                long totalPcmFrames = 0L;
+                long deadlineMs = System.currentTimeMillis() + 45000L;
+
+                while (!decodeDone && System.currentTimeMillis() < deadlineMs) {
+                    if (!inputDone) {
+                        int inIdx = decoder.dequeueInputBuffer(10000L);
+                        if (inIdx >= 0) {
+                            ByteBuffer inBuf = decoder.getInputBuffer(inIdx);
+                            if (inBuf != null) {
+                                int sz = extractor.readSampleData(inBuf, 0);
+                                if (sz < 0) {
+                                    decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                    inputDone = true;
+                                } else {
+                                    decoder.queueInputBuffer(inIdx, 0, sz, Math.max(0L, extractor.getSampleTime()), 0);
+                                    extractor.advance();
+                                }
+                            }
+                        }
+                    }
+
+                    int outIdx = decoder.dequeueOutputBuffer(decInfo, 10000L);
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        MediaFormat decOutFmt = decoder.getOutputFormat();
+                        if (decOutFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sampleRate = decOutFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE);
+                        }
+                        if (decOutFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = decOutFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                        }
+                    } else if (outIdx >= 0) {
+                        if (encoder == null) {
+                            MediaFormat encFmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels);
+                            encFmt.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+                            encFmt.setInteger(MediaFormat.KEY_BIT_RATE, 192000);
+                            encFmt.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 65536);
+                            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC);
+                            encoder.configure(encFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                            encoder.start();
+                            muxer = new MediaMuxer(tmpNorm.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+                        }
+
+                        ByteBuffer outBuf = decoder.getOutputBuffer(outIdx);
+                        if (outBuf != null && decInfo.size > 0) {
+                            outBuf.position(decInfo.offset);
+                            outBuf.limit(decInfo.offset + decInfo.size);
+                            outBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN);
+
+                            int sampleCount = decInfo.size / 2;
+                            byte[] pcmBytes = new byte[sampleCount * 2];
+                            int bPos = 0;
+                            while (outBuf.remaining() >= 2) {
+                                short s = outBuf.getShort();
+                                double scaled = (s / 32768.0) * gain;
+                                double abs = Math.abs(scaled);
+                                if (abs > 0.85) {
+                                    double excess = abs - 0.85;
+                                    double limited = 0.85 + (0.09 * Math.tanh(excess / 0.09));
+                                    scaled = scaled >= 0.0 ? limited : -limited;
+                                }
+                                short outS = (short) Math.max(-32767, Math.min(32767, Math.round(scaled * 32767.0)));
+                                pcmBytes[bPos++] = (byte) (outS & 0xFF);
+                                pcmBytes[bPos++] = (byte) ((outS >> 8) & 0xFF);
+                            }
+
+                            int frameAlign = Math.max(2, channels * 2);
+                            int offset = 0;
+                            while (offset < pcmBytes.length) {
+                                int encInIdx = encoder.dequeueInputBuffer(10000L);
+                                if (encInIdx < 0) {
+                                    drainAacEncoder(encoder, muxer, muxTrackRef, muxStartedRef, encInfo, 5000L);
+                                    continue;
+                                }
+                                ByteBuffer encInBuf = encoder.getInputBuffer(encInIdx);
+                                if (encInBuf == null) break;
+                                encInBuf.clear();
+                                int maxChunk = (encInBuf.remaining() / frameAlign) * frameAlign;
+                                int toWrite = Math.min(pcmBytes.length - offset, Math.max(frameAlign, maxChunk));
+                                toWrite = (toWrite / frameAlign) * frameAlign;
+                                if (toWrite <= 0) break;
+                                encInBuf.put(pcmBytes, offset, toWrite);
+                                long ptsUs = (totalPcmFrames * 1_000_000L) / Math.max(8000, sampleRate);
+                                encoder.queueInputBuffer(encInIdx, 0, toWrite, ptsUs, 0);
+                                offset += toWrite;
+                                totalPcmFrames += (toWrite / frameAlign);
+                                drainAacEncoder(encoder, muxer, muxTrackRef, muxStartedRef, encInfo, 0L);
+                            }
+                        }
+
+                        decoder.releaseOutputBuffer(outIdx, false);
+                        if ((decInfo.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            decodeDone = true;
+                        }
+                    }
+                }
+
+                if (decodeDone && encoder != null && muxer != null) {
+                    boolean queuedEos = false;
+                    long eosDeadline = System.currentTimeMillis() + 5000L;
+                    while (!queuedEos && System.currentTimeMillis() < eosDeadline) {
+                        int encInIdx = encoder.dequeueInputBuffer(10000L);
+                        if (encInIdx >= 0) {
+                            long eosPtsUs = (totalPcmFrames * 1_000_000L) / Math.max(8000, sampleRate);
+                            encoder.queueInputBuffer(encInIdx, 0, 0, eosPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                            queuedEos = true;
+                        } else {
+                            drainAacEncoder(encoder, muxer, muxTrackRef, muxStartedRef, encInfo, 5000L);
+                        }
+                    }
+                    long drainDeadline = System.currentTimeMillis() + 5000L;
+                    while (System.currentTimeMillis() < drainDeadline) {
+                        if (drainAacEncoder(encoder, muxer, muxTrackRef, muxStartedRef, encInfo, 10000L)) break;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (encoder != null) {
+                    try { encoder.stop(); } catch (Exception ignored) {}
+                    try { encoder.release(); } catch (Exception ignored) {}
+                }
+                if (decoder != null) {
+                    try { decoder.stop(); } catch (Exception ignored) {}
+                    try { decoder.release(); } catch (Exception ignored) {}
+                }
+                if (muxer != null) {
+                    try { if (muxStartedRef[0]) muxer.stop(); } catch (Exception ignored) {}
+                    try { muxer.release(); } catch (Exception ignored) {}
+                }
+                if (extractor != null) {
+                    try { extractor.release(); } catch (Exception ignored) {}
+                }
+            }
+
+            if (muxStartedRef[0] && tmpNorm.exists() && tmpNorm.length() > Math.max(50000L, srcFile.length() / 4L)) {
+                File out = finalizeCacheFile(tmpNorm, normFile);
+                if (out != null && out.exists()) return out;
+            }
+            try { if (tmpNorm.exists()) tmpNorm.delete(); } catch (Exception ignored) {}
+            return srcFile;
+        }
     }
 
     private void sendPlayFileIntentToService(long seq, String filePath, String url, String title, String artist, String artUrl, float vol, int boostMb, boolean normEnabled) {
@@ -1922,13 +2165,15 @@ public class MainActivity extends AppCompatActivity {
                 try { conn.disconnect(); } catch (Exception ignored) {}
             }
 
-            // Descarga completa verificada a disco antes de entregar el stream a WebView fetch()
+            // Descarga completa verificada a disco (normalizada a -16 dBFS en descargas) antes de entregar el stream a WebView fetch()
             File fullFile = downloadFullAudioToCacheFile(audio, cacheKey);
             if (fullFile == null || !fullFile.exists()) {
                 if (!lastFullAudioError.isEmpty()) headers.put("X-SSpotify-Error", lastFullAudioError);
                 return new WebResourceResponse("text/plain", "UTF-8", 502, "Download Error", headers, new ByteArrayInputStream(lastFullAudioError.getBytes(StandardCharsets.UTF_8)));
             }
-            return serveLocalRangeResponse(fullFile, mime, null, headers);
+            File deliveryFile = isDownloadRequest ? normalizeM4aFileToTargetDbfs(fullFile, cacheKey) : fullFile;
+            String outMime = (deliveryFile != fullFile) ? "audio/mp4" : mime;
+            return serveLocalRangeResponse(deliveryFile, outMime, null, headers);
         } catch (Exception e) {
             lastFullAudioError = "Exception: " + e.getMessage();
             headers.put("X-SSpotify-Error", lastFullAudioError);

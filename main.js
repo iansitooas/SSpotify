@@ -301,6 +301,34 @@ async function ensureFfmpeg(sendProgress) {
   }
 }
 
+const TARGET_DOWNLOAD_LUFS = -16;
+
+function buildNormalizedMp3YtDlpArgs(tempOutputTemplate, targetSource, ffmpegPath = '') {
+  const args = [
+    '--no-playlist',
+    '--no-check-certificates',
+    '--concurrent-fragments',
+    '4',
+    '-x',
+    '--audio-format',
+    'mp3',
+    '--audio-quality',
+    '0',
+    '--add-metadata',
+    '--postprocessor-args',
+    `ffmpeg:-af loudnorm=I=${TARGET_DOWNLOAD_LUFS}:TP=-1.5:LRA=11`,
+    '--newline'
+  ];
+  const ffmpegDir = ffmpegPath && fs.existsSync(ffmpegPath)
+    ? path.dirname(ffmpegPath)
+    : (fs.existsSync(BIN_DIR) ? BIN_DIR : '');
+  if (ffmpegDir) {
+    args.push('--ffmpeg-location', ffmpegDir);
+  }
+  args.push('-o', tempOutputTemplate, targetSource);
+  return args;
+}
+
 async function ensureYtDlp(sendProgress) {
   ensureDirectories();
   await ensureFfmpeg(sendProgress);
@@ -1271,6 +1299,7 @@ function uploadMp3ToGoogleDriveApi(filePath, fileName, accessToken, parentFolder
 
 async function downloadSingleTrack(item, index, total, playlistTargetName, targetStorageMode, sendEvent) {
   await ensureYtDlp(sendEvent);
+  const ffmpegBin = await ensureFfmpeg(sendEvent);
   const lib = loadLibrary();
   const mode = targetStorageMode || lib.settings?.storageMode || 'local';
   const driveAccount = (lib.settings?.driveAccountName || '').trim();
@@ -1441,27 +1470,7 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
     const tempOutputTemplate = path.join(outFolder, `${cleanTitle}.%(ext)s`);
 
     await new Promise((resolve, reject) => {
-      const args = [
-        '--no-playlist',
-        '--no-check-certificates',
-        '--concurrent-fragments',
-        '4',
-        '-x',
-        '--audio-format',
-        'mp3',
-        '--audio-quality',
-        '0',
-        '--add-metadata',
-        '--postprocessor-args',
-        'ffmpeg:-af loudnorm=I=-14:TP=-1.5:LRA=11',
-        '--newline'
-      ];
-
-      if (fs.existsSync(BIN_DIR)) {
-        args.push('--ffmpeg-location', BIN_DIR);
-      }
-
-      args.push('-o', tempOutputTemplate, targetSource);
+      const args = buildNormalizedMp3YtDlpArgs(tempOutputTemplate, targetSource, ffmpegBin);
 
       const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
       activeDownloadProcess = proc;
@@ -2910,6 +2919,7 @@ ipcMain.handle('drive:syncDualMode', async (_event, { trackId, playlistId } = {}
     if (!localExists) {
       try {
         await ensureYtDlp(sendEvent);
+        const ffmpegBin = await ensureFfmpeg(sendEvent);
         const outFolder = getValidDownloadFolder(lib.settings?.downloadFolder);
         if (!fs.existsSync(outFolder)) fs.mkdirSync(outFolder, { recursive: true });
         const localDest = path.join(outFolder, `${cleanTitle}.mp3`);
@@ -2917,23 +2927,7 @@ ipcMain.handle('drive:syncDualMode', async (_event, { trackId, playlistId } = {}
         const targetSource = t.sourceUrl || `ytsearch1:${t.searchQuery || `${t.artist} - ${t.title} audio`}`;
 
         await new Promise((resolve, reject) => {
-          const args = [
-            '--no-playlist',
-            '--no-check-certificates',
-            '--concurrent-fragments',
-            '4',
-            '-x',
-            '--audio-format',
-            'mp3',
-            '--audio-quality',
-            '0',
-            '--add-metadata',
-            '--postprocessor-args',
-            'ffmpeg:-af loudnorm=I=-14:TP=-1.5:LRA=11',
-            '--newline'
-          ];
-          if (fs.existsSync(BIN_DIR)) args.push('--ffmpeg-location', BIN_DIR);
-          args.push('-o', tempOutputTemplate, targetSource);
+          const args = buildNormalizedMp3YtDlpArgs(tempOutputTemplate, targetSource, ffmpegBin);
           const proc = spawn(YTDLP_PATH, args, { windowsHide: true });
           proc.on('close', (code) => {
             if (code === 0 && fs.existsSync(localDest)) resolve();
