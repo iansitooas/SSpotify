@@ -415,6 +415,27 @@
             </div>
           </div>
         </section>
+
+        <!-- VIEW 3: LYRICS VIEW (ESTILO SPOTIFY) -->
+        <section id="viewLyrics" class="view-section sp-lyrics-view">
+          <div class="sp-lyrics-header">
+            <div class="sp-lyrics-track-info">
+              <div class="sp-lyrics-cover" id="lyricsCoverBox"><span>♫</span></div>
+              <div>
+                <span class="sp-lyrics-badge" id="lyricsSyncBadge">LETRA DE LA CANCIÓN</span>
+                <h2 id="lyricsTrackTitle">Sin canción en reproducción</h2>
+                <p id="lyricsTrackArtist">Reproduce una canción para ver su letra</p>
+              </div>
+            </div>
+            <div class="sp-lyrics-actions">
+              <button class="sp-lyrics-action-btn" id="btnRetryLyrics" title="Volver a buscar letra">↻ Buscar</button>
+              <button class="sp-lyrics-close-btn" id="btnCloseLyricsView" title="Cerrar letra (L)">✕</button>
+            </div>
+          </div>
+          <div class="sp-lyrics-scroll" id="lyricsLinesContainer">
+            <div class="sp-lyrics-empty">Toca el micrófono o presiona <strong>L</strong> mientras suena una canción para ver la letra.</div>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -497,6 +518,14 @@
             <option value="1.25">1.25x Nightcore</option>
           </select>
         </div>
+        <button class="sp-ctrl-btn" id="btnLyricsToggle" title="Ver letra de la canción (L)">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="8" y1="22" x2="16" y2="22"></line>
+          </svg>
+        </button>
         <button class="sp-ctrl-btn active" id="btnSmartVolume" title="Smart Volume: Nivelación automática de volumen entre canciones (evita sobresaltos)">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2v20M17 5v14M7 9v6M22 8v8M2 11v2"></path>

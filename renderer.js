@@ -201,9 +201,29 @@ document.querySelectorAll('.theme-bg-btn').forEach((btn) => {
 });
 
 // ==================== NAVEGACIÓN SPOTIFY ====================
+let lastNonLyricsView = 'library';
+
 function switchView(viewName) {
   document.querySelectorAll('.view-section').forEach((s) => s.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+  const btnLyrics = document.getElementById('btnLyricsToggle');
+
+  if (viewName === 'lyrics') {
+    lastNonLyricsView = document.getElementById('viewDownloader')?.classList.contains('active')
+      ? 'downloader'
+      : lastNonLyricsView;
+    document.getElementById('viewLyrics')?.classList.add('active');
+    btnLyrics?.classList.add('active');
+    stopVisualizerLoop();
+    const currentTrack = playbackQueue[currentQueueIndex];
+    if (currentTrack) {
+      loadLyricsForPcTrack(currentTrack);
+    }
+    return;
+  }
+
+  btnLyrics?.classList.remove('active');
+  lastNonLyricsView = viewName === 'downloader' ? 'downloader' : 'library';
 
   if (viewName === 'downloader') {
     document.getElementById('viewDownloader').classList.add('active');
@@ -1053,6 +1073,11 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
 
   updatePlayingRowHighlight();
   updateFavButtonState();
+  if (document.getElementById('viewLyrics')?.classList.contains('active')) {
+    loadLyricsForPcTrack(track);
+  } else {
+    resetPcLyricsViewForTrack(track);
+  }
 
   const needsStream = (track.storageMode === 'drive' || track.isRecommended) && !track.filePath;
 
@@ -1371,6 +1396,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  // Tecla L: Mostrar / Ocultar Letra de la canción
+  if (e.code === 'KeyL' || e.key === 'l' || e.key === 'L') {
+    e.preventDefault();
+    toggleLyricsView();
+    return;
+  }
+
   // Barra espaciadora: Reproducir / Pausar
   if (e.code === 'Space' || e.key === ' ') {
     e.preventDefault();
@@ -1434,6 +1466,7 @@ audio.addEventListener('timeupdate', () => {
       lastRenderedDuration = totSec;
       totalTimeText.textContent = formatDuration(totSec);
     }
+    syncActivePcLyricLine(audio.currentTime);
   }
 });
 
@@ -1560,6 +1593,219 @@ if (btnSmartVolume) {
     }
   });
 }
+
+// ==================== MOTOR DE LETRAS SINCRONIZADAS (LRC + TEXTO) ====================
+const PC_LYRICS_CACHE_KEY = 'sspotify_lyrics_cache_v1';
+let pcLyricsCache = {};
+try {
+  pcLyricsCache = JSON.parse(localStorage.getItem(PC_LYRICS_CACHE_KEY) || '{}') || {};
+} catch {
+  pcLyricsCache = {};
+}
+
+let activePcLyricsTrackKey = '';
+let activePcLyricsLines = [];
+let activePcLyricsIsSynced = false;
+let activePcLyricIdx = -1;
+let pcLyricsFetchToken = 0;
+let pcManualLyricsScrollUntil = 0;
+
+function getPcLyricsCacheKey(track) {
+  return `${(track?.artist || '').trim().toLowerCase()}::${(track?.title || '').trim().toLowerCase()}`;
+}
+
+function savePcLyricsToCache(key, data) {
+  if (!key || !data) return;
+  try {
+    pcLyricsCache[key] = data;
+    const keys = Object.keys(pcLyricsCache);
+    if (keys.length > 200) {
+      keys.slice(0, keys.length - 200).forEach((k) => delete pcLyricsCache[k]);
+    }
+    localStorage.setItem(PC_LYRICS_CACHE_KEY, JSON.stringify(pcLyricsCache));
+  } catch {}
+}
+
+function parseLrcText(rawLrc) {
+  if (!rawLrc) return [];
+  const rows = [];
+  const timeTagRe = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  for (const rawLine of String(rawLrc).split(/\r?\n/)) {
+    const tags = [...rawLine.matchAll(timeTagRe)];
+    if (!tags.length) continue;
+    const text = rawLine.replace(timeTagRe, '').trim();
+    for (const m of tags) {
+      const mins = parseInt(m[1], 10);
+      const secs = parseInt(m[2], 10);
+      const msRaw = (m[3] || '0').padEnd(3, '0').slice(0, 3);
+      const timeSec = mins * 60 + secs + parseInt(msRaw, 10) / 1000;
+      rows.push({ timeSec, text: text || '♪' });
+    }
+  }
+  rows.sort((a, b) => a.timeSec - b.timeSec);
+  return rows;
+}
+
+function resetPcLyricsViewForTrack(track) {
+  const coverBox = document.getElementById('lyricsCoverBox');
+  const titleEl = document.getElementById('lyricsTrackTitle');
+  const artistEl = document.getElementById('lyricsTrackArtist');
+  const badgeEl = document.getElementById('lyricsSyncBadge');
+  if (!track) return;
+  const coverSrc = track.coverPath ? toFileUrl(track.coverPath) : track.thumbnailUrl || '';
+  if (coverBox) {
+    coverBox.innerHTML = coverSrc ? `<img src="${coverSrc}" alt="" />` : '<span>♫</span>';
+  }
+  if (titleEl) titleEl.textContent = track.title || 'Sin título';
+  if (artistEl) artistEl.textContent = track.artist || '';
+  if (badgeEl) badgeEl.textContent = 'LETRA DE LA CANCIÓN';
+  activePcLyricsTrackKey = '';
+  activePcLyricsLines = [];
+  activePcLyricsIsSynced = false;
+  activePcLyricIdx = -1;
+}
+
+function renderPcLyricsEmpty(msg) {
+  const container = document.getElementById('lyricsLinesContainer');
+  if (!container) return;
+  container.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'sp-lyrics-empty';
+  box.textContent = msg;
+  container.appendChild(box);
+}
+
+function renderPcLyricsLines(data) {
+  const container = document.getElementById('lyricsLinesContainer');
+  const badgeEl = document.getElementById('lyricsSyncBadge');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const parsed = parseLrcText(data?.syncedLyrics);
+  if (parsed.length) {
+    activePcLyricsLines = parsed;
+    activePcLyricsIsSynced = true;
+    activePcLyricIdx = -1;
+    if (badgeEl) badgeEl.textContent = `LETRA SINCRONIZADA • ${data.source || 'LRCLIB'} (clic en una línea para saltar)`;
+
+    parsed.forEach((line, idx) => {
+      const p = document.createElement('p');
+      p.className = 'sp-lyrics-line synced';
+      p.dataset.idx = String(idx);
+      p.textContent = line.text;
+      p.addEventListener('click', () => {
+        if (isFinite(audio.duration) && audio.duration > 0) {
+          audio.currentTime = Math.max(0, Math.min(line.timeSec, audio.duration - 0.1));
+          if (audio.paused) audio.play().catch(() => {});
+          if (activeJamRoom) broadcastJamTrackState('seek');
+          pcManualLyricsScrollUntil = 0;
+          syncActivePcLyricLine(line.timeSec, true);
+        }
+      });
+      container.appendChild(p);
+    });
+    syncActivePcLyricLine(audio.currentTime || 0, true);
+    return;
+  }
+
+  activePcLyricsLines = [];
+  activePcLyricsIsSynced = false;
+  activePcLyricIdx = -1;
+  const plainLines = String(data?.plainLyrics || '').split(/\r?\n/);
+  if (badgeEl) badgeEl.textContent = `LETRA COMPLETA • ${data?.source || 'TEXTO'}`;
+  plainLines.forEach((rawLine) => {
+    const p = document.createElement('p');
+    p.className = 'sp-lyrics-line plain';
+    p.textContent = rawLine.trim() || ' ';
+    container.appendChild(p);
+  });
+}
+
+function syncActivePcLyricLine(curSec, forceScroll = false) {
+  if (!activePcLyricsIsSynced || !activePcLyricsLines.length) return;
+  const container = document.getElementById('lyricsLinesContainer');
+  if (!container || !document.getElementById('viewLyrics')?.classList.contains('active')) return;
+
+  let nextIdx = -1;
+  for (let i = 0; i < activePcLyricsLines.length; i++) {
+    if (curSec + 0.15 >= activePcLyricsLines[i].timeSec) nextIdx = i;
+    else break;
+  }
+  if (nextIdx === activePcLyricIdx && !forceScroll) return;
+
+  activePcLyricIdx = nextIdx;
+  const nodes = container.querySelectorAll('.sp-lyrics-line.synced');
+  nodes.forEach((node, idx) => {
+    node.classList.toggle('active', idx === nextIdx);
+    node.classList.toggle('past', nextIdx >= 0 && idx < nextIdx);
+  });
+
+  if (nextIdx >= 0 && nodes[nextIdx] && (forceScroll || Date.now() > pcManualLyricsScrollUntil)) {
+    nodes[nextIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+}
+
+async function loadLyricsForPcTrack(track, forceReload = false) {
+  if (!track) {
+    renderPcLyricsEmpty('Reproduce una canción para ver su letra.');
+    return;
+  }
+  const cacheKey = getPcLyricsCacheKey(track);
+  if (!forceReload && activePcLyricsTrackKey === cacheKey && (activePcLyricsLines.length || document.querySelector('#lyricsLinesContainer .sp-lyrics-line'))) {
+    syncActivePcLyricLine(audio.currentTime || 0, true);
+    return;
+  }
+
+  resetPcLyricsViewForTrack(track);
+  activePcLyricsTrackKey = cacheKey;
+  const token = ++pcLyricsFetchToken;
+
+  if (!forceReload && pcLyricsCache[cacheKey]) {
+    renderPcLyricsLines(pcLyricsCache[cacheKey]);
+    return;
+  }
+
+  renderPcLyricsEmpty('Buscando letra de la canción...');
+  try {
+    const res = await window.soundVault.fetchLyrics({
+      title: track.title,
+      artist: track.artist,
+      duration: isFinite(audio.duration) ? audio.duration : 0
+    });
+    if (token !== pcLyricsFetchToken) return;
+    if (res?.ok && (res.syncedLyrics || res.plainLyrics)) {
+      savePcLyricsToCache(cacheKey, res);
+      renderPcLyricsLines(res);
+    } else {
+      renderPcLyricsEmpty(res?.error || 'No se encontró la letra de esta canción.');
+    }
+  } catch {
+    if (token === pcLyricsFetchToken) {
+      renderPcLyricsEmpty('No se pudo conectar para buscar la letra.');
+    }
+  }
+}
+
+function toggleLyricsView() {
+  const isLyricsOpen = document.getElementById('viewLyrics')?.classList.contains('active');
+  if (isLyricsOpen) {
+    switchView(lastNonLyricsView || 'library');
+  } else {
+    switchView('lyrics');
+  }
+}
+
+document.getElementById('btnLyricsToggle')?.addEventListener('click', toggleLyricsView);
+document.getElementById('btnCloseLyricsView')?.addEventListener('click', () => {
+  switchView(lastNonLyricsView || 'library');
+});
+document.getElementById('btnRetryLyrics')?.addEventListener('click', () => {
+  const currentTrack = playbackQueue[currentQueueIndex];
+  if (currentTrack) loadLyricsForPcTrack(currentTrack, true);
+});
+document.getElementById('lyricsLinesContainer')?.addEventListener('wheel', () => {
+  pcManualLyricsScrollUntil = Date.now() + 4500;
+}, { passive: true });
 
 playbackSpeedSelect.addEventListener('change', () => {
   audio.playbackRate = parseFloat(playbackSpeedSelect.value);

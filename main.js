@@ -2284,6 +2284,109 @@ ipcMain.handle('playlist:toggleTrack', async (_event, { playlistId, trackId }) =
   return lib;
 });
 
+function cleanTrackMetaForLyrics(rawTitle = '', rawArtist = '') {
+  const cleanStr = (s) => String(s || '')
+    .replace(/\s*(\(|\[)(official\s*(music\s*)?video|video\s*oficial|audio\s*oficial|official\s*audio|lyric\s*video|letra|lyrics|visualizer|en\s*vivo|live|hd|4k|hq|remastered)[^\)\]]*(\)|\])/gi, '')
+    .replace(/\s+(feat\.?|ft\.?|con)\s+.+$/i, '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  let title = cleanStr(rawTitle);
+  let artist = cleanStr(rawArtist);
+  const genericArtist = !artist || /^(artista|desconocido|spotify|youtube|varios|unknown)$/i.test(artist);
+  const dashIdx = title.indexOf(' - ');
+  if (genericArtist && dashIdx > 0) {
+    artist = cleanStr(title.slice(0, dashIdx));
+    title = cleanStr(title.slice(dashIdx + 3));
+  } else if (!genericArtist && title.toLowerCase().startsWith(artist.toLowerCase() + ' - ')) {
+    title = cleanStr(title.slice(artist.length + 3));
+  }
+  return { title, artist };
+}
+
+async function fetchJsonSafe(url, headers = {}) {
+  try {
+    const buf = await fetchUrlBuffer(url, { Accept: 'application/json', ...headers });
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.handle('lyrics:fetch', async (_event, payload = {}) => {
+  const { title, artist } = cleanTrackMetaForLyrics(payload.title, payload.artist);
+  const durationSec = Math.round(Number(payload.duration) || 0);
+  if (!title) return { ok: false, error: 'Sin título para buscar letra' };
+
+  const headers = { 'User-Agent': 'SSpotify/1.5.26 (https://github.com/iansitooas/SSpotify-App)' };
+
+  try {
+    if (artist) {
+      const qs = new URLSearchParams({ track_name: title, artist_name: artist });
+      if (durationSec > 10) qs.set('duration', String(durationSec));
+      const exact = await fetchJsonSafe(`https://lrclib.net/api/get?${qs.toString()}`, headers);
+      if (exact && (exact.syncedLyrics || exact.plainLyrics)) {
+        return {
+          ok: true,
+          syncedLyrics: exact.syncedLyrics || '',
+          plainLyrics: exact.plainLyrics || '',
+          trackName: exact.trackName || title,
+          artistName: exact.artistName || artist,
+          source: 'LRCLIB'
+        };
+      }
+    }
+
+    const searchParams = artist
+      ? new URLSearchParams({ track_name: title, artist_name: artist })
+      : new URLSearchParams({ q: title });
+    let list = await fetchJsonSafe(`https://lrclib.net/api/search?${searchParams.toString()}`, headers);
+    if ((!Array.isArray(list) || !list.length) && artist) {
+      list = await fetchJsonSafe(`https://lrclib.net/api/search?q=${encodeURIComponent(`${artist} ${title}`)}`, headers);
+    }
+    if (Array.isArray(list) && list.length) {
+      const candidates = list.filter((x) => x && (x.syncedLyrics || x.plainLyrics) && !x.instrumental);
+      if (candidates.length) {
+        candidates.sort((a, b) => {
+          const sa = a.syncedLyrics ? 1 : 0;
+          const sb = b.syncedLyrics ? 1 : 0;
+          if (sa !== sb) return sb - sa;
+          if (durationSec > 10) {
+            return Math.abs((a.duration || durationSec) - durationSec) - Math.abs((b.duration || durationSec) - durationSec);
+          }
+          return 0;
+        });
+        const best = candidates[0];
+        return {
+          ok: true,
+          syncedLyrics: best.syncedLyrics || '',
+          plainLyrics: best.plainLyrics || '',
+          trackName: best.trackName || title,
+          artistName: best.artistName || artist,
+          source: 'LRCLIB'
+        };
+      }
+    }
+
+    if (artist) {
+      const ovh = await fetchJsonSafe(`https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`);
+      if (ovh && ovh.lyrics && String(ovh.lyrics).trim()) {
+        return {
+          ok: true,
+          syncedLyrics: '',
+          plainLyrics: String(ovh.lyrics).trim(),
+          trackName: title,
+          artistName: artist,
+          source: 'Lyrics.ovh'
+        };
+      }
+    }
+  } catch {}
+
+  return { ok: false, error: 'No se encontró la letra de esta canción' };
+});
+
 ipcMain.handle('track:delete', async (_event, { trackId, deleteFile }) => {
   const lib = loadLibrary();
   const trk = lib.tracks.find((t) => t.id === trackId);

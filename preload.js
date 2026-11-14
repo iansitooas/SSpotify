@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('soundVault', {
   getStorageStats: () => ipcRenderer.invoke('drive:getStorageStats'),
   resolveDriveStreamUrl: (track, opts) => ipcRenderer.invoke('drive:resolveStreamUrl', track, opts),
   getRecommendations: (data) => ipcRenderer.invoke('recommend:get', data),
+  fetchLyrics: (data) => ipcRenderer.invoke('lyrics:fetch', data),
   freeLocalSpace: (data) => ipcRenderer.invoke('drive:freeLocalSpace', data),
   syncDualMode: (data) => ipcRenderer.invoke('drive:syncDualMode', data),
   onDownloadProgress: (callback) => {
