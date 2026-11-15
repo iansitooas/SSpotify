@@ -1684,6 +1684,13 @@ function createWindow() {
     );
   } catch {}
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 }
 
@@ -1889,6 +1896,14 @@ ipcMain.handle('mobile:getInfo', async () => {
     port: MOBILE_PORT,
     url: `http://${ip}:${MOBILE_PORT}`
   };
+});
+
+ipcMain.handle('shell:openExternal', async (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    await shell.openExternal(url);
+    return { ok: true };
+  }
+  return { ok: false };
 });
 
 ipcMain.handle('library:get', async () => {

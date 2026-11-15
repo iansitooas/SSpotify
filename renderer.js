@@ -3005,31 +3005,50 @@ async function deleteLocalTrackFlow(track) {
   showToast(`🗑️ "${trackTitle}" eliminada del equipo.`);
 }
 
-// ==================== MODAL PORT A CELULAR (COMPANION WI-FI) ====================
+// ==================== MODAL DESCARGA EN CELULAR (APK + QR) ====================
+const MOBILE_APK_DOWNLOAD_URL = 'https://github.com/iansitooas/SSpotify-App/releases/latest/download/SSpotify.apk';
 const btnOpenMobileModal = document.getElementById('btnOpenMobileModal');
 const modalMobile = document.getElementById('modalMobile');
 const btnCloseMobileModal = document.getElementById('btnCloseMobileModal');
 const mobileQrImg = document.getElementById('mobileQrImg');
 const mobileDirectUrl = document.getElementById('mobileDirectUrl');
+const btnCopyMobileUrl = document.getElementById('btnCopyMobileUrl');
 
-btnOpenMobileModal?.addEventListener('click', async () => {
-  try {
-    const info = await window.soundVault.getMobileInfo();
-    if (info && info.url) {
-      if (mobileDirectUrl) {
-        mobileDirectUrl.textContent = info.url;
-        mobileDirectUrl.href = info.url;
-      }
-      if (mobileQrImg) {
-        mobileQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(info.url)}`;
-      }
-    }
-  } catch {}
+btnOpenMobileModal?.addEventListener('click', () => {
+  if (mobileDirectUrl) {
+    mobileDirectUrl.textContent = MOBILE_APK_DOWNLOAD_URL;
+    mobileDirectUrl.href = MOBILE_APK_DOWNLOAD_URL;
+  }
+  if (mobileQrImg) {
+    mobileQrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(MOBILE_APK_DOWNLOAD_URL)}`;
+  }
   modalMobile?.classList.remove('hidden');
+});
+
+mobileDirectUrl?.addEventListener('click', (e) => {
+  if (window.soundVault?.openExternal) {
+    e.preventDefault();
+    window.soundVault.openExternal(MOBILE_APK_DOWNLOAD_URL);
+  }
+});
+
+btnCopyMobileUrl?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(MOBILE_APK_DOWNLOAD_URL);
+    showToast('🔗 Enlace de descarga copiado al portapapeles.');
+  } catch {
+    showToast('⚠️ No se pudo copiar el enlace.');
+  }
 });
 
 btnCloseMobileModal?.addEventListener('click', () => {
   modalMobile?.classList.add('hidden');
+});
+
+modalMobile?.addEventListener('click', (e) => {
+  if (e.target === modalMobile) {
+    modalMobile.classList.add('hidden');
+  }
 });
 
 // ==================== AVISO DE BIENVENIDA Y ALMACENAMIENTO (PRIMERA VEZ) ====================
