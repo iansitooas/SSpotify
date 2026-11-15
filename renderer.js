@@ -1511,6 +1511,7 @@ function updateVolumeUI(val) {
   const pct = Math.round(val * 100);
   volumeSlider.value = val;
   volumeSlider.style.setProperty('--range-progress', `${pct}%`);
+  volumeSlider.title = `Volumen: ${pct}%`;
   if (volumePctText) volumePctText.textContent = `${pct}%`;
 
   if (iconVolHigh && iconVolLow && iconVolMute) {
@@ -1806,6 +1807,77 @@ document.getElementById('btnRetryLyrics')?.addEventListener('click', () => {
 document.getElementById('lyricsLinesContainer')?.addEventListener('wheel', () => {
   pcManualLyricsScrollUntil = Date.now() + 4500;
 }, { passive: true });
+
+// Cola de reproducción, botón Mini-Foco y Pantalla Completa
+const queuePopover = document.getElementById('queuePopover');
+const btnQueueToggle = document.getElementById('btnQueueToggle');
+const queuePopoverList = document.getElementById('queuePopoverList');
+
+function renderQueuePopover() {
+  if (!queuePopoverList) return;
+  queuePopoverList.innerHTML = '';
+  if (!playbackQueue.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'padding:18px; text-align:center; font-size:12px; color:#b3b3b3;';
+    empty.textContent = 'No hay canciones en la cola.';
+    queuePopoverList.appendChild(empty);
+    return;
+  }
+  const start = Math.max(0, currentQueueIndex);
+  const slice = playbackQueue.slice(start, start + 30);
+  slice.forEach((trk, offset) => {
+    const absIdx = start + offset;
+    const row = document.createElement('div');
+    row.className = 'sp-queue-item' + (absIdx === currentQueueIndex ? ' current' : '');
+    const meta = document.createElement('div');
+    meta.className = 'sp-queue-item-meta';
+    const t = document.createElement('div');
+    t.className = 'sp-queue-item-title';
+    t.textContent = trk.title || 'Sin título';
+    const a = document.createElement('div');
+    a.className = 'sp-queue-item-artist';
+    a.textContent = trk.artist || '';
+    meta.appendChild(t);
+    meta.appendChild(a);
+    row.appendChild(meta);
+    row.addEventListener('click', () => {
+      currentQueueIndex = absIdx;
+      playCurrentQueueItem();
+      renderQueuePopover();
+    });
+    queuePopoverList.appendChild(row);
+  });
+}
+
+btnQueueToggle?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!queuePopover) return;
+  const open = queuePopover.classList.toggle('hidden') === false;
+  btnQueueToggle.classList.toggle('active', open);
+  if (open) renderQueuePopover();
+});
+
+document.addEventListener('click', (e) => {
+  if (queuePopover && !queuePopover.classList.contains('hidden') && !queuePopover.contains(e.target) && e.target !== btnQueueToggle) {
+    queuePopover.classList.add('hidden');
+    btnQueueToggle?.classList.remove('active');
+  }
+});
+
+document.getElementById('btnMiniFocusToggle')?.addEventListener('click', toggleLyricsView);
+
+const btnFullscreenToggle = document.getElementById('btnFullscreenToggle');
+btnFullscreenToggle?.addEventListener('click', async () => {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+      btnFullscreenToggle.classList.add('active');
+    } else {
+      await document.exitFullscreen();
+      btnFullscreenToggle.classList.remove('active');
+    }
+  } catch {}
+});
 
 playbackSpeedSelect.addEventListener('change', () => {
   audio.playbackRate = parseFloat(playbackSpeedSelect.value);
