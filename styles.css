@@ -1558,14 +1558,14 @@ body {
 
 /* ==================== BOTTOM PLAYER BAR (ESTILO SPOTIFY DESKTOP) ==================== */
 .sp-player-bar {
-  height: 82px;
+  height: 84px;
   background: #000000;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: none;
   display: grid;
-  grid-template-columns: minmax(200px, 30%) minmax(300px, 40%) minmax(200px, 30%);
+  grid-template-columns: minmax(220px, 30%) minmax(380px, 42%) minmax(220px, 28%);
   align-items: center;
   padding: 0 16px;
-  gap: 12px;
+  gap: 8px;
   flex-shrink: 0;
   box-sizing: border-box;
   width: 100%;
@@ -1576,7 +1576,7 @@ body {
 .sp-now-playing {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
   width: 100%;
 }
@@ -1584,12 +1584,12 @@ body {
 .sp-np-cover {
   width: 56px;
   height: 56px;
-  border-radius: 5px;
-  background: var(--sp-elevated);
+  border-radius: 4px;
+  background: #181818;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--sp-subdued);
+  color: #b3b3b3;
   font-size: 18px;
   overflow: hidden;
   flex-shrink: 0;
@@ -1604,20 +1604,23 @@ body {
 .sp-np-meta {
   min-width: 0;
   flex: 0 1 auto;
-  max-width: 220px;
+  max-width: 240px;
 }
 
 .sp-np-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--sp-white);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .sp-np-artist {
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
   color: #b3b3b3;
   white-space: nowrap;
   overflow: hidden;
@@ -1628,24 +1631,25 @@ body {
 .sp-fav-btn {
   background: transparent;
   border: none;
-  color: var(--sp-subdued);
+  color: #b3b3b3;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 4px;
+  margin-left: 2px;
   flex-shrink: 0;
   transition: transform 0.12s ease, color 0.12s ease;
 }
 
 .sp-fav-btn:hover {
-  color: var(--sp-white);
+  color: #ffffff;
   transform: scale(1.06);
 }
 
 .sp-fav-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 .sp-fav-btn .sp-fav-icon-check {
@@ -1671,16 +1675,17 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   width: 100%;
-  max-width: 640px;
+  max-width: 722px;
   justify-self: center;
 }
 
 .sp-ctrl-buttons {
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: center;
+  gap: 20px;
 }
 
 .sp-ctrl-btn {
@@ -1697,7 +1702,7 @@ body {
 }
 
 .sp-ctrl-btn:hover {
-  color: var(--sp-white);
+  color: #ffffff;
   transform: scale(1.06);
 }
 
@@ -1708,7 +1713,7 @@ body {
 .sp-ctrl-btn.active::after {
   content: '';
   position: absolute;
-  bottom: -3px;
+  bottom: -4px;
   left: 50%;
   transform: translateX(-50%);
   width: 4px;
@@ -1726,7 +1731,7 @@ body {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--sp-white);
+  background: #ffffff;
   color: #000000;
   border: none;
   display: flex;
@@ -1734,6 +1739,7 @@ body {
   justify-content: center;
   cursor: pointer;
   transition: transform 0.1s ease;
+  flex-shrink: 0;
 }
 
 .sp-play-circle:hover {
@@ -1741,8 +1747,8 @@ body {
 }
 
 .sp-play-circle svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 
 .sp-seek-row {
@@ -1750,16 +1756,36 @@ body {
   align-items: center;
   gap: 8px;
   width: 100%;
-  max-width: 520px;
+  max-width: 640px;
   font-size: 11px;
-  color: var(--sp-subdued);
+  line-height: 1;
+  color: #b3b3b3;
   font-variant-numeric: tabular-nums;
+}
+
+.sp-seek-row > span {
+  min-width: 34px;
+  flex-shrink: 0;
+}
+
+.sp-seek-row > span:first-child {
+  text-align: right;
+}
+
+.sp-seek-row > span:last-child {
+  text-align: left;
+}
+
+.sp-seek-row .sp-range {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
 }
 
 input[type='range'] {
   -webkit-appearance: none;
   appearance: none;
-  background: #3e3e46;
+  background: #4d4d4d;
   height: 4px;
   border-radius: 99px;
   cursor: pointer;
@@ -1776,20 +1802,20 @@ input[type='range'].sp-range {
   outline: none;
   background: linear-gradient(
     to right,
-    var(--sp-white) 0%,
-    var(--sp-white) var(--range-progress, 0%),
-    rgba(255, 255, 255, 0.22) var(--range-progress, 0%),
-    rgba(255, 255, 255, 0.22) 100%
+    #ffffff 0%,
+    #ffffff var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.28) var(--range-progress, 0%),
+    rgba(255, 255, 255, 0.28) 100%
   );
-  transition: height 0.12s ease;
+  transition: height 0.1s ease;
 }
 
 input[type='range'].sp-range:hover {
-  height: 6px;
+  height: 5px;
   background: linear-gradient(
     to right,
-    var(--sp-accent, #1db954) 0%,
-    var(--sp-accent, #1db954) var(--range-progress, 0%),
+    var(--sp-accent, #1ed760) 0%,
+    var(--sp-accent, #1ed760) var(--range-progress, 0%),
     rgba(255, 255, 255, 0.35) var(--range-progress, 0%),
     rgba(255, 255, 255, 0.35) 100%
   );
@@ -1803,25 +1829,60 @@ input[type='range'].sp-range::-webkit-slider-thumb {
   background: #ffffff;
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
   opacity: 0;
-  transition: opacity 0.12s ease, transform 0.12s ease;
+  transition: opacity 0.1s ease, transform 0.1s ease;
 }
 
 input[type='range'].sp-range:hover::-webkit-slider-thumb {
   opacity: 1;
-  transform: scale(1.15);
+  transform: scale(1.1);
 }
 
 .sp-player-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   width: 100%;
 }
 
+.sp-volume-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.sp-vol-icon-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b3b3b3;
+  transition: color 0.12s ease, transform 0.12s ease;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+}
+
+.sp-vol-icon-btn:hover {
+  color: #ffffff;
+  transform: scale(1.06);
+}
+
+.sp-vol-icon-btn svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+
 .sp-volume-slider {
-  width: 96px;
+  width: 94px;
   min-width: 64px;
   flex-shrink: 0;
 }
@@ -1929,101 +1990,8 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   text-overflow: ellipsis;
 }
 
-.sp-speed-box {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-.sp-speed-box select {
-  appearance: none;
-  -webkit-appearance: none;
-  background: rgba(255, 255, 255, 0.08);
-  color: #e5e7eb;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 4px 22px 4px 10px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  outline: none;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5' fill='none'%3E%3Cpath d='M1 1L4 4L7 1' stroke='%23a8a8b3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-}
-
-.sp-speed-box select:hover {
-  background-color: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.3);
-  color: var(--sp-white);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-}
-
-.sp-speed-box select:focus {
-  border-color: var(--sp-accent);
-}
-
-.sp-volume-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  position: relative;
-}
-
-.sp-vol-icon-btn {
-  background: transparent;
-  border: none;
-  padding: 0;
-  margin: 0;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--sp-subdued);
-  transition: color 0.15s ease, transform 0.15s ease;
-  flex-shrink: 0;
-  width: 22px;
-  height: 22px;
-}
-
-.sp-vol-icon-btn:hover {
-  color: var(--sp-white);
-  transform: scale(1.12);
-}
-
-.sp-vol-icon-btn svg {
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-}
-
-.sp-volume-slider {
-  width: 90px;
-  min-width: 60px;
-  flex-shrink: 0;
-}
-
-.sp-vol-pct {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--sp-subdued);
-  font-variant-numeric: tabular-nums;
-  min-width: 28px;
-  text-align: right;
-  user-select: none;
-}
-
-#btnSmartVolume {
-  position: relative;
-  transition: transform 0.15s ease, color 0.15s ease;
-  flex-shrink: 0;
-}
-
 #btnSmartVolume:hover {
-  transform: scale(1.1);
+  transform: scale(1.06);
 }
 
 #btnSmartVolume.active {
