@@ -1558,13 +1558,23 @@ body {
 
 /* ==================== BOTTOM PLAYER BAR (ESTILO SPOTIFY DESKTOP) ==================== */
 .sp-player-bar {
-  height: 84px;
-  background: #000000;
-  border-top: none;
+  height: 86px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(var(--sp-accent-rgb), 0.24) 0%,
+      rgba(var(--sp-accent-rgb), 0.14) 35%,
+      rgba(var(--sp-accent-rgb), 0.14) 65%,
+      rgba(var(--sp-accent-rgb), 0.22) 100%
+    ),
+    linear-gradient(180deg, rgba(var(--sp-accent-rgb), 0.08) 0%, rgba(10, 10, 14, 0.45) 100%),
+    var(--sp-card, #121215);
+  border-top: 1px solid rgba(var(--sp-accent-rgb), 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
   display: grid;
   grid-template-columns: minmax(220px, 30%) minmax(380px, 42%) minmax(220px, 28%);
   align-items: center;
-  padding: 0 16px;
+  padding: 8px 18px;
   gap: 8px;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -1657,7 +1667,7 @@ body {
 }
 
 .sp-fav-btn.active {
-  color: #1ed760;
+  color: var(--sp-accent);
 }
 
 .sp-fav-btn.active .sp-fav-icon-add {
@@ -1666,7 +1676,7 @@ body {
 
 .sp-fav-btn.active .sp-fav-icon-check {
   display: block;
-  fill: #1ed760;
+  fill: var(--sp-accent);
 }
 
 /* CENTER PLAYER CONTROLS */
@@ -1675,7 +1685,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   max-width: 722px;
   justify-self: center;
@@ -1685,7 +1695,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 20px;
+  gap: 14px;
+  height: 34px;
 }
 
 .sp-ctrl-btn {
@@ -1694,10 +1705,14 @@ body {
   border: none;
   color: #b3b3b3;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  margin: 0;
+  flex-shrink: 0;
   transition: color 0.12s ease, transform 0.12s ease;
 }
 
@@ -1707,24 +1722,26 @@ body {
 }
 
 .sp-ctrl-btn.active {
-  color: #1ed760;
+  color: var(--sp-accent);
 }
 
 .sp-ctrl-btn.active::after {
   content: '';
   position: absolute;
-  bottom: -4px;
+  bottom: -1px;
   left: 50%;
   transform: translateX(-50%);
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #1ed760;
+  background: var(--sp-accent);
 }
 
 .sp-ctrl-btn svg {
   width: 16px;
   height: 16px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .sp-play-circle {
@@ -1757,6 +1774,7 @@ body {
   gap: 8px;
   width: 100%;
   max-width: 640px;
+  height: 16px;
   font-size: 11px;
   line-height: 1;
   color: #b3b3b3;
@@ -1780,6 +1798,7 @@ body {
   flex: 1;
   min-width: 0;
   width: 100%;
+  margin: 0;
 }
 
 input[type='range'] {
@@ -1841,15 +1860,17 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 12px;
+  gap: 6px;
   min-width: 0;
   width: 100%;
+  height: 100%;
 }
 
 .sp-volume-box {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  height: 28px;
   flex-shrink: 0;
   position: relative;
 }
@@ -1860,14 +1881,14 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   padding: 0;
   margin: 0;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   color: #b3b3b3;
   transition: color 0.12s ease, transform 0.12s ease;
   flex-shrink: 0;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
 }
 
 .sp-vol-icon-btn:hover {
@@ -1876,14 +1897,16 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 }
 
 .sp-vol-icon-btn svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
+  display: block;
   flex-shrink: 0;
 }
 
 .sp-volume-slider {
-  width: 94px;
+  width: 92px;
   min-width: 64px;
+  margin: 0;
   flex-shrink: 0;
 }
 
@@ -1961,7 +1984,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 }
 
 .sp-queue-item.current {
-  background: rgba(30, 215, 96, 0.14);
+  background: rgba(var(--sp-accent-rgb), 0.16);
 }
 
 .sp-queue-item-meta {
@@ -1979,7 +2002,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
 }
 
 .sp-queue-item.current .sp-queue-item-title {
-  color: #1ed760;
+  color: var(--sp-accent);
 }
 
 .sp-queue-item-artist {
