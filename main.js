@@ -1318,15 +1318,13 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
       : item.title
   );
 
-  // Reutilizar canciones ya descargadas: 0 duplicados en disco y 0 MB extra gastados
+  // Reutilizar canciones ya descargadas (incluyendo variantes como Lyrics, Letra, Ns Cover, Cover, Audio/Video Oficial): 0 duplicados en disco
   const initialLib = loadLibrary();
   const matchTrackMeta = (t) =>
-    ((t.title &&
-      t.title.toLowerCase().trim() === (item.title || cleanTitle).toLowerCase().trim() &&
-      t.artist &&
-      t.artist.toLowerCase().trim() === (item.artist || '').toLowerCase().trim())) ||
+    isSameCanonicalTrack(t, item) ||
     (t.filePath &&
-      path.basename(t.filePath, '.mp3').toLowerCase() === cleanTitle.toLowerCase());
+      (path.basename(t.filePath, '.mp3').toLowerCase() === cleanTitle.toLowerCase() ||
+        isSameCanonicalTrack({ title: path.basename(t.filePath, '.mp3'), artist: t.artist || '' }, item)));
 
   const satisfiesMode = (t) => {
     if (mode === 'both') {
@@ -3114,8 +3112,136 @@ function extractYoutubeVideoId(url) {
   return m ? m[1] : '';
 }
 
+const CANONICAL_GENERIC_ARTISTS = new Set([
+  'youtube', 'spotify', 'artista', 'unknown', 'desconocido', 'music', 'musica',
+  'topic', 'vevo', 'lyrics', 'letras', 'letra', 'cover', 'covers', 'audio',
+  'video', 'oficial', 'official', 'varios artistas', 'various artists'
+]);
+const CANONICAL_NOISE_PHRASES = /\b(?:ns\s+cover|cover\s+audio|video\s+oficial|official\s+music\s+video|official\s+video|music\s+video|video\s+musical|audio\s+oficial|official\s+audio|official\s+lyric\s+video|lyric\s+video|video\s+lyric|official\s+lyrics|official\s+lyric|con\s+letra|sub\s+espanol|en\s+espanol|full\s+hd|auto\s+generated\s+by\s+youtube|prod\.?\s+by\s+[a-z0-9_]+)\b/gi;
+const CANONICAL_NOISE_WORDS = new Set([
+  'lyrics', 'lyric', 'letra', 'letras', 'cover', 'ns', 'official', 'oficial',
+  'video', 'audio', 'visualizer', 'visualiser', 'karaoke', 'instrumental',
+  'acustico', 'acoustic', 'remastered', 'remasterizado', 'hd', 'hq', '4k',
+  '8k', '1080p', '720p', 'topic', 'vevo', 'explicit', 'clean', 'version',
+  'completa', 'full', 'mp3', 'mv', 'clip', 'sub', 'traducida', 'traducido'
+]);
+const CANONICAL_VARIANT_TAG_REGEX = /\b(?:ns\s+cover|cover|lyrics?|letras?|karaoke|visualizer|visualiser|audio\s+oficial|official\s+audio|video\s+lyric|lyric\s+video)\b/i;
+
+function cleanCanonicalSegmentWords(str) {
+  const words = String(str || '').match(/[a-z0-9]+/g) || [];
+  const filtered = words.filter((w) => !CANONICAL_NOISE_WORDS.has(w));
+  return filtered.join(' ');
+}
+
+function parseCanonicalTrack(item) {
+  let rawTitle = String(item?.title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  let rawArtist = String(item?.artist || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const hasRemix = /\bremix\b/.test(rawTitle);
+  const hasVariantTag = CANONICAL_VARIANT_TAG_REGEX.test(rawTitle);
+
+  rawTitle = rawTitle.replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|【[^】]*】/g, ' ');
+  if (hasRemix && !/\bremix\b/.test(rawTitle)) rawTitle += ' remix';
+  rawTitle = rawTitle.replace(/\b(?:feat|ft|featuring)\.?\s+[^-|/|:]+/g, ' ');
+  rawTitle = rawTitle.replace(CANONICAL_NOISE_PHRASES, ' ');
+  rawArtist = rawArtist.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(CANONICAL_NOISE_PHRASES, ' ');
+
+  const rawParts = rawTitle.split(/(?:\s+[-–—|:]+\s+|\s*\/\/\s*|\s+\|\s+)/);
+  const segments = rawParts.map(cleanCanonicalSegmentWords).filter(Boolean);
+  const fullTitle = cleanCanonicalSegmentWords(rawTitle);
+  let artistClean = cleanCanonicalSegmentWords(rawArtist);
+  if (CANONICAL_GENERIC_ARTISTS.has(artistClean)) artistClean = '';
+
+  const artistTokens = new Set(
+    (artistClean.match(/[a-z0-9]+/g) || []).filter(
+      (w) => w.length >= 2 && !CANONICAL_GENERIC_ARTISTS.has(w)
+    )
+  );
+  const candidates = [];
+  if (fullTitle) {
+    candidates.push({ title: fullTitle, artistTokens: new Set(artistTokens) });
+    if (segments.length === 1 && hasVariantTag && fullTitle.length >= 4) {
+      candidates.push({ title: fullTitle, artistTokens: new Set() });
+    }
+  }
+
+  if (segments.length >= 2) {
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    const midAndLast = segments.slice(1).join(' ');
+    const firstAndMid = segments.slice(0, -1).join(' ');
+    const addCand = (tPart, aPart) => {
+      if (!tPart) return;
+      const toks = new Set(artistTokens);
+      (aPart.match(/[a-z0-9]+/g) || []).forEach((w) => {
+        if (w.length >= 2 && !CANONICAL_GENERIC_ARTISTS.has(w)) toks.add(w);
+      });
+      candidates.push({ title: tPart, artistTokens: toks });
+    };
+    addCand(midAndLast, first);
+    addCand(firstAndMid, last);
+    if (segments.length > 2) {
+      addCand(last, first);
+      addCand(first, last);
+    }
+  }
+  return { fullTitle, segments, artistTokens, candidates, hasRemix };
+}
+
+function isSameCanonicalTrack(a, b) {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const pa = parseCanonicalTrack(a);
+  const pb = parseCanonicalTrack(b);
+  if (!pa.fullTitle || !pb.fullTitle) return false;
+  if (pa.hasRemix !== pb.hasRemix) return false;
+  if (pa.fullTitle === pb.fullTitle) {
+    if (!pa.artistTokens.size || !pb.artistTokens.size) return true;
+    for (const w of pa.artistTokens) {
+      if (w.length >= 3 && pb.artistTokens.has(w)) return true;
+    }
+    if (pa.segments.length >= 2) return true;
+  }
+  for (const ca of pa.candidates) {
+    for (const cb of pb.candidates) {
+      if (ca.title === cb.title && ca.title.length >= 2) {
+        const hasA = ca.artistTokens.size > 0;
+        const hasB = cb.artistTokens.size > 0;
+        if (!hasA || !hasB) return true;
+        for (const w of ca.artistTokens) {
+          if (w.length >= 3 && cb.artistTokens.has(w)) return true;
+        }
+      }
+    }
+  }
+  const checkCombined = (single, multi) => {
+    for (const cm of multi.candidates) {
+      if (!cm.title || !cm.artistTokens.size) continue;
+      if (single.fullTitle.includes(cm.title) && single.fullTitle !== cm.title) {
+        const rem = single.fullTitle.replace(cm.title, ' ').match(/[a-z0-9]+/g) || [];
+        if (
+          rem.length > 0 &&
+          rem.some((w) => w.length >= 3 && cm.artistTokens.has(w)) &&
+          rem.every((w) => w.length <= 2 || cm.artistTokens.has(w))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  if (checkCombined(pa, pb) || checkCombined(pb, pa)) return true;
+  return false;
+}
+
 function normalizeTitleForCompare(s) {
-  return String(s || '')
+  const parsed = parseCanonicalTrack({ title: s, artist: '' });
+  return parsed.fullTitle || String(s || '')
     .toLowerCase()
     .replace(/\(.*?\)|\[.*?\]/g, '')
     .replace(/[^a-z0-9áéíóúñ ]/gi, '')

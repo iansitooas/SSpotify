@@ -337,10 +337,139 @@ document.getElementById('btnImportShareCodeNow')?.addEventListener('click', () =
 });
 
 // ==================== BIBLIOTECA Y PLAYLISTS (CON FOTO DE PORTADA) ====================
+const CANONICAL_GENERIC_ARTISTS = new Set([
+  'youtube', 'spotify', 'artista', 'unknown', 'desconocido', 'music', 'musica',
+  'topic', 'vevo', 'lyrics', 'letras', 'letra', 'cover', 'covers', 'audio',
+  'video', 'oficial', 'official', 'varios artistas', 'various artists'
+]);
+const CANONICAL_NOISE_PHRASES = /\b(?:ns\s+cover|cover\s+audio|video\s+oficial|official\s+music\s+video|official\s+video|music\s+video|video\s+musical|audio\s+oficial|official\s+audio|official\s+lyric\s+video|lyric\s+video|video\s+lyric|official\s+lyrics|official\s+lyric|con\s+letra|sub\s+espanol|en\s+espanol|full\s+hd|auto\s+generated\s+by\s+youtube|prod\.?\s+by\s+[a-z0-9_]+)\b/gi;
+const CANONICAL_NOISE_WORDS = new Set([
+  'lyrics', 'lyric', 'letra', 'letras', 'cover', 'ns', 'official', 'oficial',
+  'video', 'audio', 'visualizer', 'visualiser', 'karaoke', 'instrumental',
+  'acustico', 'acoustic', 'remastered', 'remasterizado', 'hd', 'hq', '4k',
+  '8k', '1080p', '720p', 'topic', 'vevo', 'explicit', 'clean', 'version',
+  'completa', 'full', 'mp3', 'mv', 'clip', 'sub', 'traducida', 'traducido'
+]);
+const CANONICAL_VARIANT_TAG_REGEX = /\b(?:ns\s+cover|cover|lyrics?|letras?|karaoke|visualizer|visualiser|audio\s+oficial|official\s+audio|video\s+lyric|lyric\s+video)\b/i;
+
+function cleanCanonicalSegmentWords(str) {
+  const words = String(str || '').match(/[a-z0-9]+/g) || [];
+  const filtered = words.filter((w) => !CANONICAL_NOISE_WORDS.has(w));
+  return filtered.join(' ');
+}
+
+function parseCanonicalTrack(item) {
+  let rawTitle = String(item?.title || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  let rawArtist = String(item?.artist || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  const hasRemix = /\bremix\b/.test(rawTitle);
+  const hasVariantTag = CANONICAL_VARIANT_TAG_REGEX.test(rawTitle);
+
+  rawTitle = rawTitle.replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}|【[^】]*】/g, ' ');
+  if (hasRemix && !/\bremix\b/.test(rawTitle)) rawTitle += ' remix';
+  rawTitle = rawTitle.replace(/\b(?:feat|ft|featuring)\.?\s+[^-|/|:]+/g, ' ');
+  rawTitle = rawTitle.replace(CANONICAL_NOISE_PHRASES, ' ');
+  rawArtist = rawArtist.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(CANONICAL_NOISE_PHRASES, ' ');
+
+  const rawParts = rawTitle.split(/(?:\s+[-–—|:]+\s+|\s*\/\/\s*|\s+\|\s+)/);
+  const segments = rawParts.map(cleanCanonicalSegmentWords).filter(Boolean);
+  const fullTitle = cleanCanonicalSegmentWords(rawTitle);
+  let artistClean = cleanCanonicalSegmentWords(rawArtist);
+  if (CANONICAL_GENERIC_ARTISTS.has(artistClean)) artistClean = '';
+
+  const artistTokens = new Set(
+    (artistClean.match(/[a-z0-9]+/g) || []).filter(
+      (w) => w.length >= 2 && !CANONICAL_GENERIC_ARTISTS.has(w)
+    )
+  );
+  const candidates = [];
+  if (fullTitle) {
+    candidates.push({ title: fullTitle, artistTokens: new Set(artistTokens) });
+    if (segments.length === 1 && hasVariantTag && fullTitle.length >= 4) {
+      candidates.push({ title: fullTitle, artistTokens: new Set() });
+    }
+  }
+
+  if (segments.length >= 2) {
+    const first = segments[0];
+    const last = segments[segments.length - 1];
+    const midAndLast = segments.slice(1).join(' ');
+    const firstAndMid = segments.slice(0, -1).join(' ');
+    const addCand = (tPart, aPart) => {
+      if (!tPart) return;
+      const toks = new Set(artistTokens);
+      (aPart.match(/[a-z0-9]+/g) || []).forEach((w) => {
+        if (w.length >= 2 && !CANONICAL_GENERIC_ARTISTS.has(w)) toks.add(w);
+      });
+      candidates.push({ title: tPart, artistTokens: toks });
+    };
+    addCand(midAndLast, first);
+    addCand(firstAndMid, last);
+    if (segments.length > 2) {
+      addCand(last, first);
+      addCand(first, last);
+    }
+  }
+  return { fullTitle, segments, artistTokens, candidates, hasRemix };
+}
+
+function isSameCanonicalTrack(a, b) {
+  if (!a || !b) return false;
+  if (a.id && b.id && a.id === b.id) return true;
+  const pa = parseCanonicalTrack(a);
+  const pb = parseCanonicalTrack(b);
+  if (!pa.fullTitle || !pb.fullTitle) return false;
+  if (pa.hasRemix !== pb.hasRemix) return false;
+  if (pa.fullTitle === pb.fullTitle) {
+    if (!pa.artistTokens.size || !pb.artistTokens.size) return true;
+    for (const w of pa.artistTokens) {
+      if (w.length >= 3 && pb.artistTokens.has(w)) return true;
+    }
+    if (pa.segments.length >= 2) return true;
+  }
+  for (const ca of pa.candidates) {
+    for (const cb of pb.candidates) {
+      if (ca.title === cb.title && ca.title.length >= 2) {
+        const hasA = ca.artistTokens.size > 0;
+        const hasB = cb.artistTokens.size > 0;
+        if (!hasA || !hasB) return true;
+        for (const w of ca.artistTokens) {
+          if (w.length >= 3 && cb.artistTokens.has(w)) return true;
+        }
+      }
+    }
+  }
+  const checkCombined = (single, multi) => {
+    for (const cm of multi.candidates) {
+      if (!cm.title || !cm.artistTokens.size) continue;
+      if (single.fullTitle.includes(cm.title) && single.fullTitle !== cm.title) {
+        const rem = single.fullTitle.replace(cm.title, ' ').match(/[a-z0-9]+/g) || [];
+        if (
+          rem.length > 0 &&
+          rem.some((w) => w.length >= 3 && cm.artistTokens.has(w)) &&
+          rem.every((w) => w.length <= 2 || cm.artistTokens.has(w))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  if (checkCombined(pa, pb) || checkCombined(pb, pa)) return true;
+  return false;
+}
+
 function findMatchingLocalTrack(item) {
-  if (!item || !library.tracks) return null;
+  if (!item || !Array.isArray(library.tracks)) return null;
   const tTitle = (item.title || '').toLowerCase().trim();
-  return library.tracks.find((trk) => (trk.title || '').toLowerCase().trim() === tTitle);
+  const exact = library.tracks.find((trk) => (trk.title || '').toLowerCase().trim() === tTitle);
+  if (exact) return exact;
+  return library.tracks.find((trk) => isSameCanonicalTrack(trk, item)) || null;
 }
 
 function getVisibleTracks() {
@@ -1171,8 +1300,8 @@ audio.addEventListener('error', async () => {
 });
 
 // Cola de recomendaciones: la canción buscada + canciones "recomendadas" (no la playlist/biblioteca)
-function localTrackMatchingTitle(title) {
-  return findMatchingLocalTrack({ title });
+function localTrackMatchingTitle(title, artist = '') {
+  return findMatchingLocalTrack({ title, artist });
 }
 
 async function startPlaybackWithRecommendations(seedTrack, seedItem = {}) {
@@ -1193,7 +1322,7 @@ async function startPlaybackWithRecommendations(seedTrack, seedItem = {}) {
   if (!res.ok || !res.items.length) return;
 
   const current = playbackQueue[currentQueueIndex];
-  const recs = res.items.map((r) => localTrackMatchingTitle(r.title) || r);
+  const recs = res.items.map((r) => findMatchingLocalTrack(r) || r);
   playbackQueue = [...playbackQueue.slice(0, currentQueueIndex + 1), ...recs];
   if (current) currentQueueIndex = playbackQueue.findIndex((t) => t.id === current.id);
   showToast('✨ Siguiente: canciones recomendadas para ti');
@@ -1215,8 +1344,10 @@ async function appendMoreRecommendations() {
       excludeTitles: playbackQueue.map((t) => t.title)
     });
     if (res.ok && res.items.length) {
-      const known = new Set(playbackQueue.map((t) => t.id));
-      const fresh = res.items.filter((r) => !known.has(r.id));
+      const mapped = res.items.map((r) => findMatchingLocalTrack(r) || r);
+      const fresh = mapped.filter(
+        (r) => !playbackQueue.some((q) => q.id === r.id || isSameCanonicalTrack(q, r))
+      );
       if (fresh.length) {
         playbackQueue = [...playbackQueue, ...fresh];
         return true;
@@ -2178,7 +2309,14 @@ async function handleAnalyze() {
   }
 
   const { collectionTitle, items, sourceType, targetPlaylistCleanName } = res.data;
-  analyzedItems = items.map((item) => ({ ...item, selected: true }));
+  const uniqueSelectedSoFar = [];
+  analyzedItems = items.map((item) => {
+    const alreadySaved = Boolean(findMatchingLocalTrack(item));
+    const isDupInList = uniqueSelectedSoFar.some((prev) => isSameCanonicalTrack(prev, item));
+    if (!isDupInList) uniqueSelectedSoFar.push(item);
+    const shouldSelect = sourceType === 'search' ? !alreadySaved && !isDupInList : !isDupInList;
+    return { ...item, selected: shouldSelect };
+  });
 
   searchExploreDefault.classList.add('hidden');
   analyzedResultsSection.classList.remove('hidden');
@@ -2314,7 +2452,8 @@ function renderAnalyzedItems() {
     });
 
     div.querySelector('.quick-single-dl-btn').addEventListener('click', () => {
-      if (localMatch) {
+      const currentMatch = findMatchingLocalTrack(item);
+      if (currentMatch) {
         handlePlayOrDownloadSearchResult(item);
       } else {
         triggerBatchDownload([item]);
@@ -2352,13 +2491,30 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
     showToast('Ya hay una descarga en progreso');
     return;
   }
-  isDownloading = true;
-  downloadProgressBox.classList.remove('hidden');
 
   const playlistName =
     chkCreatePlaylist.checked && targetPlaylistNameInput.value.trim()
       ? targetPlaylistNameInput.value.trim()
       : '';
+
+  const dedupedItems = [];
+  for (const cand of itemsToDownload || []) {
+    if (!dedupedItems.some((prev) => isSameCanonicalTrack(prev, cand))) {
+      dedupedItems.push(cand);
+    }
+  }
+
+  if (!playlistName && !explicitStorageMode && dedupedItems.length > 0) {
+    const allMatched = dedupedItems.map((it) => findMatchingLocalTrack(it)).filter(Boolean);
+    if (allMatched.length === dedupedItems.length) {
+      startPlaybackWithRecommendations(allMatched[0], dedupedItems[0]);
+      showToast(`▶️ Reproduciendo "${allMatched[0].title}" (ya descargada)`);
+      return;
+    }
+  }
+
+  isDownloading = true;
+  downloadProgressBox.classList.remove('hidden');
 
   const storageMode =
     explicitStorageMode ||
@@ -2367,7 +2523,7 @@ async function triggerBatchDownload(itemsToDownload, explicitStorageMode = '') {
     'local';
 
   const res = await window.soundVault.startDownload({
-    items: itemsToDownload,
+    items: dedupedItems,
     playlistName,
     storageMode
   });
