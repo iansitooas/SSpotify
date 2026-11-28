@@ -1,6 +1,6 @@
 {
   "name": "sspotify-desktop",
-  "version": "1.5.32",
+  "version": "1.5.33",
   "description": "Aplicación de escritorio para descargar música en MP3 (YouTube y Spotify) y reproductor offline",
   "author": "SSpotify",
   "main": "main.js",

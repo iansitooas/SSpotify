@@ -1859,7 +1859,7 @@ function startMobileCompanionServer() {
       res.end('Página no encontrada');
     });
 
-    mobileServer.listen(MOBILE_PORT, '0.0.0.0', () => {
+    mobileServer.listen(MOBILE_PORT, () => {
       console.log(`[Mobile Server] Disponible en http://${getLocalIpAddress()}:${MOBILE_PORT}`);
     });
   } catch (err) {
@@ -1872,6 +1872,7 @@ app.whenReady().then(() => {
   createWindow();
   registerMediaGlobalShortcuts();
   startMobileCompanionServer();
+  connectDiscordIpc(0);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1895,7 +1896,7 @@ app.on('window-all-closed', () => {
 });
 
 // ==================== DISCORD RICH PRESENCE (IPC LOCAL) + PRESENCIA DE MÚSICA ====================
-const DEFAULT_DISCORD_CLIENT_ID = '1124653988346032239';
+const DEFAULT_DISCORD_CLIENT_ID = '463151177836658699';
 let currentPresenceState = {
   app: 'SSpotify',
   playing: false,
@@ -1912,6 +1913,23 @@ let currentPresenceState = {
   endsAtTimestamp: 0,
   updatedAt: Date.now()
 };
+
+function splitSmartTitleAndArtist(rawTitleInput, rawArtistInput) {
+  let title = String(rawTitleInput || '').trim();
+  let artist = String(rawArtistInput || '').trim();
+  const isGenericArtist =
+    !artist || /^(?:youtube|spotify|artista|unknown|desconocido|music|musica)$/i.test(artist);
+
+  if (title && isGenericArtist) {
+    const parts = title.split(/\s+(?:[-–—|]+|\/\/)\s+/);
+    if (parts.length >= 2 && parts[0].trim() && parts.slice(1).join(' - ').trim()) {
+      artist = parts[0].trim();
+      title = parts.slice(1).join(' - ').trim();
+    }
+  }
+  if (!artist) artist = 'SSpotify';
+  return { title, artist };
+}
 
 function getNowPlayingPublicState() {
   const ip = getLocalIpAddress();
@@ -1991,8 +2009,17 @@ function connectDiscordIpc(pipeIndex = 0) {
       return;
     }
 
-    sock.once('data', () => {
+    sock.once('data', (buf) => {
       discordConnecting = false;
+      try {
+        const op = buf.length >= 4 ? buf.readUInt32LE(0) : 0;
+        if (op !== 1) {
+          discordReady = false;
+          try { sock.destroy(); } catch {}
+          discordSocket = null;
+          return;
+        }
+      } catch {}
       discordReady = true;
       lastDiscordPayloadHash = '';
       pushDiscordActivity();
@@ -2016,7 +2043,7 @@ function connectDiscordIpc(pipeIndex = 0) {
 function pushDiscordActivity() {
   if (!discordReady || !discordSocket) {
     const now = Date.now();
-    if (now - discordLastConnectAttempt > 10000) {
+    if (now - discordLastConnectAttempt > 5000) {
       discordLastConnectAttempt = now;
       connectDiscordIpc(0);
     }
@@ -2037,6 +2064,7 @@ function pushDiscordActivity() {
     : `⏸ En pausa — ${rawArtist}`.slice(0, 128);
 
   const activity = {
+    name: 'SSpotify',
     type: 2,
     details,
     state: stateText.length < 2 ? `${stateText} ` : stateText,
@@ -2102,9 +2130,8 @@ function clearDiscordActivity() {
 // ==================== IPC HANDLERS ====================
 
 ipcMain.handle('presence:update', async (_event, data = {}) => {
-  const playing = Boolean(data.playing && data.title);
-  const title = String(data.title || '').trim();
-  const artist = String(data.artist || '').trim();
+  const { title, artist } = splitSmartTitleAndArtist(data.title, data.artist);
+  const playing = Boolean(data.playing && title);
   const cur = Math.max(0, Number(data.currentTime) || 0);
   const dur = Math.max(0, Number(data.duration) || 0);
   const now = Date.now();
