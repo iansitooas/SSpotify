@@ -1267,6 +1267,111 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
 
 let pcStreamRecoveryCount = 0;
 let pcPendingRecoverySeekSec = null;
+let lastPresenceSyncTime = 0;
+
+function syncDesktopPresenceAndMediaSession(force = false) {
+  const now = Date.now();
+  if (!force && now - lastPresenceSyncTime < 4500) return;
+  lastPresenceSyncTime = now;
+
+  const track = playbackQueue[currentQueueIndex] || null;
+  const isPlaying = Boolean(track && !audio.paused && audio.src);
+  const title = track?.title || '';
+  const artist = track?.artist || '';
+  const dur =
+    Number.isFinite(audio.duration) && audio.duration > 0
+      ? Math.floor(audio.duration)
+      : Number(track?.duration) || 0;
+  const cur = Number.isFinite(audio.currentTime) ? Math.floor(audio.currentTime) : 0;
+  const coverSrc = track?.coverPath
+    ? toFileUrl(track.coverPath)
+    : track?.thumbnailUrl || track?.thumbnail || '';
+
+  // 1. Título dinámico del documento/ventana (para programas tipo Discord que leen el título de SSpotify.exe)
+  const artistInTitle =
+    title && artist && title.toLowerCase().includes(artist.toLowerCase());
+  const display = title
+    ? artist && !artistInTitle
+      ? `${title} - ${artist}`
+      : title
+    : '';
+  document.title = !display
+    ? 'SSpotify — Reproductor & Descargador MP3 Offline'
+    : isPlaying
+      ? `${display} • SSpotify`
+      : `⏸ ${display} • SSpotify`;
+
+  // 2. Windows System Media Transport Controls (SMTC / MediaSession API)
+  if ('mediaSession' in navigator) {
+    try {
+      if (track && typeof MediaMetadata !== 'undefined') {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: title || 'SSpotify',
+          artist: artist || 'SSpotify',
+          album: 'SSpotify',
+          artwork: coverSrc
+            ? [{ src: coverSrc, sizes: '512x512', type: 'image/jpeg' }]
+            : []
+        });
+      }
+      navigator.mediaSession.playbackState = !track
+        ? 'none'
+        : isPlaying
+          ? 'playing'
+          : 'paused';
+      if (
+        track &&
+        dur > 0 &&
+        typeof navigator.mediaSession.setPositionState === 'function'
+      ) {
+        navigator.mediaSession.setPositionState({
+          duration: Math.max(1, dur),
+          playbackRate: Number(audio.playbackRate) || 1,
+          position: Math.max(0, Math.min(cur, dur))
+        });
+      }
+    } catch {}
+  }
+
+  // 3. Notificar al proceso principal (Discord Rich Presence IPC + Título de ventana + API local :4848/api/now-playing)
+  const coverFileName = track?.coverPath
+    ? String(track.coverPath).split(/[\\/]/).pop()
+    : '';
+  const remoteCoverUrl =
+    (track?.thumbnailUrl && /^https?:\/\//i.test(track.thumbnailUrl) && track.thumbnailUrl) ||
+    (track?.thumbnail && /^https?:\/\//i.test(track.thumbnail) && track.thumbnail) ||
+    '';
+
+  window.soundVault?.updatePresence?.({
+    playing: isPlaying,
+    trackId: track?.id || '',
+    title,
+    artist,
+    coverUrl: remoteCoverUrl,
+    coverFileName,
+    currentTime: cur,
+    duration: dur
+  });
+}
+
+if ('mediaSession' in navigator) {
+  try {
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (audio.paused) togglePlay();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (!audio.paused) togglePlay();
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', () => playPrev());
+    navigator.mediaSession.setActionHandler('nexttrack', () => playNext());
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (details && Number.isFinite(details.seekTime) && isFinite(audio.duration)) {
+        audio.currentTime = Math.max(0, Math.min(details.seekTime, audio.duration));
+        syncDesktopPresenceAndMediaSession(true);
+      }
+    });
+  } catch {}
+}
 
 audio.addEventListener('loadedmetadata', () => {
   if (pcPendingRecoverySeekSec !== null && isFinite(audio.duration) && audio.duration > 0) {
@@ -1274,6 +1379,7 @@ audio.addEventListener('loadedmetadata', () => {
     pcPendingRecoverySeekSec = null;
     try { audio.currentTime = t; } catch {}
   }
+  syncDesktopPresenceAndMediaSession(true);
 });
 
 audio.addEventListener('error', async () => {
@@ -1401,12 +1507,14 @@ audio.addEventListener('play', () => {
   iconPlay.classList.add('hidden');
   iconPause.classList.remove('hidden');
   startVisualizerLoop();
+  syncDesktopPresenceAndMediaSession(true);
 });
 
 audio.addEventListener('pause', () => {
   iconPlay.classList.remove('hidden');
   iconPause.classList.add('hidden');
   stopVisualizerLoop();
+  syncDesktopPresenceAndMediaSession(true);
 });
 
 function playNext() {
@@ -1577,6 +1685,7 @@ audio.addEventListener('seeked', () => {
     resumeAudioAfterSeek = false;
     audio.play().catch(() => {});
   }
+  syncDesktopPresenceAndMediaSession(true);
 });
 
 audio.addEventListener('timeupdate', () => {
@@ -1598,6 +1707,7 @@ audio.addEventListener('timeupdate', () => {
       totalTimeText.textContent = formatDuration(totSec);
     }
     syncActivePcLyricLine(audio.currentTime);
+    syncDesktopPresenceAndMediaSession(false);
   }
 });
 

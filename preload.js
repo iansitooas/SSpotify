@@ -49,5 +49,6 @@ contextBridge.exposeInMainWorld('soundVault', {
     return () => ipcRenderer.removeListener('media:key', handler);
   },
   getMobileInfo: () => ipcRenderer.invoke('mobile:getInfo'),
-  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url)
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  updatePresence: (data) => ipcRenderer.invoke('presence:update', data)
 });

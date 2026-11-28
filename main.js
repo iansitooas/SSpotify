@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const http = require('http');
 const https = require('https');
+const net = require('net');
 const zlib = require('zlib');
 const { spawn, exec } = require('child_process');
 
@@ -1756,6 +1757,12 @@ function startMobileCompanionServer() {
         return;
       }
 
+      if (pathname === '/api/now-playing' || pathname === '/now-playing' || pathname === '/status') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(getNowPlayingPublicState()));
+        return;
+      }
+
       if (pathname.startsWith('/stream/')) {
         const trackId = pathname.replace('/stream/', '');
         const lib = loadLibrary();
@@ -1876,6 +1883,9 @@ app.on('will-quit', () => {
     globalShortcut.unregisterAll();
   } catch {}
   try {
+    clearDiscordActivity();
+  } catch {}
+  try {
     if (mobileServer) mobileServer.close();
   } catch {}
 });
@@ -1884,7 +1894,260 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+// ==================== DISCORD RICH PRESENCE (IPC LOCAL) + PRESENCIA DE MÚSICA ====================
+const DEFAULT_DISCORD_CLIENT_ID = '1124653988346032239';
+let currentPresenceState = {
+  app: 'SSpotify',
+  playing: false,
+  status: 'idle',
+  trackId: '',
+  title: '',
+  artist: '',
+  display: '',
+  currentTime: 0,
+  duration: 0,
+  coverUrl: '',
+  coverFileName: '',
+  startedAtTimestamp: 0,
+  endsAtTimestamp: 0,
+  updatedAt: Date.now()
+};
+
+function getNowPlayingPublicState() {
+  const ip = getLocalIpAddress();
+  let cover = currentPresenceState.coverUrl || '';
+  if (!cover && currentPresenceState.coverFileName) {
+    cover = `http://${ip}:${MOBILE_PORT}/cover/${encodeURIComponent(currentPresenceState.coverFileName)}`;
+  }
+  const dur = Number(currentPresenceState.duration) || 0;
+  const cur = Number(currentPresenceState.currentTime) || 0;
+  return {
+    ...currentPresenceState,
+    version: getLocalVersion(),
+    coverUrl: cover,
+    progressPercent: dur > 0 ? Number(((cur / dur) * 100).toFixed(1)) : 0
+  };
+}
+
+let discordSocket = null;
+let discordReady = false;
+let discordConnecting = false;
+let discordLastConnectAttempt = 0;
+let lastDiscordPayloadHash = '';
+
+function encodeDiscordFrame(op, data) {
+  const json = JSON.stringify(data);
+  const len = Buffer.byteLength(json, 'utf8');
+  const buf = Buffer.alloc(8 + len);
+  buf.writeUInt32LE(op, 0);
+  buf.writeUInt32LE(len, 4);
+  buf.write(json, 8, len, 'utf8');
+  return buf;
+}
+
+function connectDiscordIpc(pipeIndex = 0) {
+  if (discordReady || discordConnecting) return;
+  if (pipeIndex > 9) {
+    discordConnecting = false;
+    return;
+  }
+  discordConnecting = true;
+  const pipePath =
+    process.platform === 'win32'
+      ? `\\\\?\\pipe\\discord-ipc-${pipeIndex}`
+      : `${process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || '/tmp'}/discord-ipc-${pipeIndex}`;
+
+  let settled = false;
+  const sock = net.createConnection(pipePath);
+
+  const tryNextPipe = () => {
+    if (settled) return;
+    settled = true;
+    try {
+      sock.destroy();
+    } catch {}
+    discordConnecting = false;
+    connectDiscordIpc(pipeIndex + 1);
+  };
+
+  sock.once('error', tryNextPipe);
+
+  sock.once('connect', () => {
+    settled = true;
+    discordSocket = sock;
+    let clientId = DEFAULT_DISCORD_CLIENT_ID;
+    try {
+      const lib = loadLibrary();
+      if (lib?.settings?.discordClientId) {
+        clientId = String(lib.settings.discordClientId).trim() || DEFAULT_DISCORD_CLIENT_ID;
+      }
+    } catch {}
+
+    try {
+      sock.write(encodeDiscordFrame(0, { v: 1, client_id: clientId }));
+    } catch {
+      discordConnecting = false;
+      discordSocket = null;
+      return;
+    }
+
+    sock.once('data', () => {
+      discordConnecting = false;
+      discordReady = true;
+      lastDiscordPayloadHash = '';
+      pushDiscordActivity();
+    });
+
+    sock.on('close', () => {
+      discordReady = false;
+      discordConnecting = false;
+      discordSocket = null;
+      lastDiscordPayloadHash = '';
+    });
+
+    sock.on('error', () => {
+      discordReady = false;
+      discordConnecting = false;
+      discordSocket = null;
+    });
+  });
+}
+
+function pushDiscordActivity() {
+  if (!discordReady || !discordSocket) {
+    const now = Date.now();
+    if (now - discordLastConnectAttempt > 10000) {
+      discordLastConnectAttempt = now;
+      connectDiscordIpc(0);
+    }
+    return;
+  }
+
+  const st = currentPresenceState;
+  if (!st.title) {
+    clearDiscordActivity();
+    return;
+  }
+
+  const rawTitle = String(st.title || 'SSpotify').trim();
+  const rawArtist = String(st.artist || 'SSpotify').trim();
+  const details = rawTitle.length < 2 ? `${rawTitle} ` : rawTitle.slice(0, 128);
+  const stateText = st.playing
+    ? `de ${rawArtist}`.slice(0, 128)
+    : `⏸ En pausa — ${rawArtist}`.slice(0, 128);
+
+  const activity = {
+    type: 2,
+    details,
+    state: stateText.length < 2 ? `${stateText} ` : stateText,
+    assets: {
+      large_text: 'SSpotify — Reproductor MP3',
+      small_text: st.playing ? 'Reproduciendo en SSpotify' : 'En pausa'
+    },
+    instance: false
+  };
+
+  if (st.coverUrl && /^https?:\/\//i.test(st.coverUrl)) {
+    activity.assets.large_image = st.coverUrl;
+  }
+
+  if (st.playing && st.duration > 0) {
+    const nowMs = Date.now();
+    const startMs = Math.max(0, nowMs - st.currentTime * 1000);
+    const endMs = Math.max(startMs + 1000, startMs + st.duration * 1000);
+    activity.timestamps = {
+      start: Math.floor(startMs),
+      end: Math.floor(endMs)
+    };
+  }
+
+  const payloadHash = `${st.playing}|${details}|${stateText}|${Math.floor((st.duration - st.currentTime) / 4)}`;
+  if (payloadHash === lastDiscordPayloadHash) return;
+  lastDiscordPayloadHash = payloadHash;
+
+  try {
+    discordSocket.write(
+      encodeDiscordFrame(1, {
+        cmd: 'SET_ACTIVITY',
+        args: {
+          pid: process.pid,
+          activity
+        },
+        nonce: `sspotify_${Date.now()}`
+      })
+    );
+  } catch {
+    discordReady = false;
+    discordSocket = null;
+  }
+}
+
+function clearDiscordActivity() {
+  if (!discordReady || !discordSocket) return;
+  lastDiscordPayloadHash = '';
+  try {
+    discordSocket.write(
+      encodeDiscordFrame(1, {
+        cmd: 'SET_ACTIVITY',
+        args: {
+          pid: process.pid,
+          activity: null
+        },
+        nonce: `sspotify_clear_${Date.now()}`
+      })
+    );
+  } catch {}
+}
+
 // ==================== IPC HANDLERS ====================
+
+ipcMain.handle('presence:update', async (_event, data = {}) => {
+  const playing = Boolean(data.playing && data.title);
+  const title = String(data.title || '').trim();
+  const artist = String(data.artist || '').trim();
+  const cur = Math.max(0, Number(data.currentTime) || 0);
+  const dur = Math.max(0, Number(data.duration) || 0);
+  const now = Date.now();
+
+  const artistInTitle =
+    title && artist && title.toLowerCase().includes(artist.toLowerCase());
+  const display = title
+    ? artist && !artistInTitle
+      ? `${title} - ${artist}`
+      : title
+    : '';
+
+  currentPresenceState = {
+    app: 'SSpotify',
+    playing,
+    status: !title ? 'idle' : playing ? 'playing' : 'paused',
+    trackId: String(data.trackId || ''),
+    title,
+    artist,
+    display,
+    currentTime: cur,
+    duration: dur,
+    coverUrl: String(data.coverUrl || ''),
+    coverFileName: String(data.coverFileName || ''),
+    startedAtTimestamp: playing ? Math.max(0, now - cur * 1000) : 0,
+    endsAtTimestamp: playing && dur > 0 ? Math.max(0, now + (dur - cur) * 1000) : 0,
+    updatedAt: now
+  };
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      const winTitle = !display
+        ? 'SSpotify — Reproductor & Descargador MP3 Offline'
+        : playing
+          ? `${display} • SSpotify`
+          : `⏸ ${display} • SSpotify`;
+      mainWindow.setTitle(winTitle);
+    } catch {}
+  }
+
+  pushDiscordActivity();
+  return { ok: true };
+});
 
 ipcMain.handle('mobile:getInfo', async () => {
   const ip = getLocalIpAddress();
