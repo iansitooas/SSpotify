@@ -1337,9 +1337,15 @@ function syncDesktopPresenceAndMediaSession(force = false) {
   const coverFileName = track?.coverPath
     ? String(track.coverPath).split(/[\\/]/).pop()
     : '';
+  const ytMatch = String(track?.sourceUrl || track?.url || '').match(
+    /(?:v=|youtu\.be\/|\/shorts\/)([A-Za-z0-9_-]{11})/
+  );
+  const ytThumbUrl = ytMatch ? `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg` : '';
   const remoteCoverUrl =
     (track?.thumbnailUrl && /^https?:\/\//i.test(track.thumbnailUrl) && track.thumbnailUrl) ||
     (track?.thumbnail && /^https?:\/\//i.test(track.thumbnail) && track.thumbnail) ||
+    (track?.coverPath && /^https?:\/\//i.test(track.coverPath) && track.coverPath) ||
+    ytThumbUrl ||
     '';
 
   window.soundVault?.updatePresence?.({
@@ -1347,6 +1353,7 @@ function syncDesktopPresenceAndMediaSession(force = false) {
     trackId: track?.id || '',
     title,
     artist,
+    sourceUrl: track?.sourceUrl || track?.url || '',
     coverUrl: remoteCoverUrl,
     coverFileName,
     currentTime: cur,

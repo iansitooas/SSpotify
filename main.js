@@ -1601,6 +1601,11 @@ async function downloadSingleTrack(item, index, total, playlistTargetName, targe
     sourceUrl: item.url || '',
     searchQuery: item.searchQuery || `${item.artist || ''} - ${item.title || cleanTitle} audio`,
     coverPath: localCover || item.thumbnail || '',
+    thumbnailUrl:
+      (item.thumbnail && /^https?:\/\//i.test(item.thumbnail) ? item.thumbnail : '') ||
+      (extractYoutubeVideoId(item.url)
+        ? `https://i.ytimg.com/vi/${extractYoutubeVideoId(item.url)}/hqdefault.jpg`
+        : ''),
     addedAt: Date.now(),
     sourcePlaylist: playlistTargetName || '',
     trackOrder: item.trackOrder || index
@@ -2089,7 +2094,7 @@ function pushDiscordActivity() {
     };
   }
 
-  const payloadHash = `${st.playing}|${details}|${stateText}|${Math.floor((st.duration - st.currentTime) / 4)}`;
+  const payloadHash = `${st.playing}|${details}|${stateText}|${st.coverUrl || ''}|${Math.floor((st.duration - st.currentTime) / 4)}`;
   if (payloadHash === lastDiscordPayloadHash) return;
   lastDiscordPayloadHash = payloadHash;
 
@@ -2128,6 +2133,52 @@ function clearDiscordActivity() {
 }
 
 // ==================== IPC HANDLERS ====================
+const presenceArtworkCache = new Map();
+
+function resolveItunesCoverUrl(title, artist) {
+  return new Promise((resolve) => {
+    const cleanArtist =
+      artist && !/^(?:youtube|spotify|artista|sspotify|unknown|desconocido)$/i.test(artist)
+        ? artist
+        : '';
+    const q = `${cleanArtist} ${title || ''}`.trim();
+    if (!q) return resolve('');
+    const key = q.toLowerCase();
+    if (presenceArtworkCache.has(key)) {
+      return resolve(presenceArtworkCache.get(key));
+    }
+
+    const req = https.get(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=1`,
+      { timeout: 3500 },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => {
+          try {
+            const json = JSON.parse(raw);
+            const art = json?.results?.[0]?.artworkUrl100 || '';
+            const hiRes = art ? art.replace('100x100bb', '512x512bb') : '';
+            if (hiRes) {
+              if (presenceArtworkCache.size > 200) {
+                presenceArtworkCache.delete(presenceArtworkCache.keys().next().value);
+              }
+              presenceArtworkCache.set(key, hiRes);
+            }
+            resolve(hiRes);
+          } catch {
+            resolve('');
+          }
+        });
+      }
+    );
+    req.on('error', () => resolve(''));
+    req.on('timeout', () => {
+      try { req.destroy(); } catch {}
+      resolve('');
+    });
+  });
+}
 
 ipcMain.handle('presence:update', async (_event, data = {}) => {
   const { title, artist } = splitSmartTitleAndArtist(data.title, data.artist);
@@ -2135,6 +2186,43 @@ ipcMain.handle('presence:update', async (_event, data = {}) => {
   const cur = Math.max(0, Number(data.currentTime) || 0);
   const dur = Math.max(0, Number(data.duration) || 0);
   const now = Date.now();
+  const trackId = String(data.trackId || '');
+
+  let resolvedCoverUrl =
+    data.coverUrl && /^https?:\/\//i.test(data.coverUrl) ? String(data.coverUrl) : '';
+
+  if (!resolvedCoverUrl) {
+    const vidFromPayload = extractYoutubeVideoId(data.sourceUrl || '');
+    if (vidFromPayload) {
+      resolvedCoverUrl = `https://i.ytimg.com/vi/${vidFromPayload}/hqdefault.jpg`;
+    }
+  }
+
+  if (!resolvedCoverUrl && trackId) {
+    try {
+      const lib = loadLibrary();
+      const trk = (lib.tracks || []).find((t) => t.id === trackId);
+      if (trk) {
+        if (trk.thumbnailUrl && /^https?:\/\//i.test(trk.thumbnailUrl)) {
+          resolvedCoverUrl = trk.thumbnailUrl;
+        } else if (trk.coverPath && /^https?:\/\//i.test(trk.coverPath)) {
+          resolvedCoverUrl = trk.coverPath;
+        } else {
+          const vid = extractYoutubeVideoId(trk.sourceUrl || '');
+          if (vid) {
+            resolvedCoverUrl = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  if (!resolvedCoverUrl && title) {
+    const cacheKey = `${artist && artist !== 'SSpotify' ? artist : ''} ${title}`.trim().toLowerCase();
+    if (presenceArtworkCache.has(cacheKey)) {
+      resolvedCoverUrl = presenceArtworkCache.get(cacheKey);
+    }
+  }
 
   const artistInTitle =
     title && artist && title.toLowerCase().includes(artist.toLowerCase());
@@ -2148,13 +2236,13 @@ ipcMain.handle('presence:update', async (_event, data = {}) => {
     app: 'SSpotify',
     playing,
     status: !title ? 'idle' : playing ? 'playing' : 'paused',
-    trackId: String(data.trackId || ''),
+    trackId,
     title,
     artist,
     display,
     currentTime: cur,
     duration: dur,
-    coverUrl: String(data.coverUrl || ''),
+    coverUrl: resolvedCoverUrl,
     coverFileName: String(data.coverFileName || ''),
     startedAtTimestamp: playing ? Math.max(0, now - cur * 1000) : 0,
     endsAtTimestamp: playing && dur > 0 ? Math.max(0, now + (dur - cur) * 1000) : 0,
@@ -2173,6 +2261,16 @@ ipcMain.handle('presence:update', async (_event, data = {}) => {
   }
 
   pushDiscordActivity();
+
+  if (!resolvedCoverUrl && title) {
+    resolveItunesCoverUrl(title, artist).then((foundUrl) => {
+      if (foundUrl && currentPresenceState.title === title) {
+        currentPresenceState.coverUrl = foundUrl;
+        pushDiscordActivity();
+      }
+    });
+  }
+
   return { ok: true };
 });
 
