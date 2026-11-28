@@ -50,12 +50,20 @@ jobs:
           cp "$APK_PATH" dist-apk/SSpotify.apk
           ls -lh dist-apk/SSpotify.apk
 
-      - name: Subir Artifact Android
-        uses: actions/upload-artifact@v4
-        with:
-          name: SSpotify-Android-APK
-          path: dist-apk/SSpotify.apk
-          retention-days: 14
+      - name: Subir SSpotify.apk a Releases (Privado y Público)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUB_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          VER=$(node -e "console.log(require('./package.json').version)")
+          gh release create "v$VER" dist-apk/SSpotify.apk --title "SSpotify v$VER" --notes "Compilación automática Android + Windows v$VER" 2>/dev/null \
+            || gh release upload "v$VER" dist-apk/SSpotify.apk --clobber
+          if [ -n "$PUB_TOKEN" ]; then
+            GH_TOKEN="$PUB_TOKEN" gh release create "v$VER" dist-apk/SSpotify.apk -R iansitooas/SSpotify-App \
+              --title "SSpotify v$VER (Android + Windows)" \
+              --notes "Descarga directa en 1 clic: Android (SSpotify.apk) y Windows (SSpotify-Setup.exe)." 2>/dev/null \
+              || GH_TOKEN="$PUB_TOKEN" gh release upload "v$VER" dist-apk/SSpotify.apk -R iansitooas/SSpotify-App --clobber
+          fi
 
   build-windows:
     name: Compilar Windows (SSpotify-Setup.exe)
@@ -88,16 +96,25 @@ jobs:
       - name: Empaquetar Instalador Windows 1-Clic (NSIS)
         run: npx --yes electron-builder@25 --win nsis --x64 --publish never
 
-      - name: Verificar Instalador Windows
+      - name: Subir SSpotify-Setup.exe a Releases (Privado y Público)
         shell: pwsh
-        run: Get-ChildItem "dist-win" -Filter "*.exe" | Select-Object FullName, Length
-
-      - name: Subir Artifact Windows
-        uses: actions/upload-artifact@v4
-        with:
-          name: SSpotify-Windows-Setup
-          path: dist-win/SSpotify-Setup.exe
-          retention-days: 14
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUB_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+        run: |
+          Get-ChildItem "dist-win" -Filter "*.exe" | Select-Object FullName, Length
+          $ver = node -e "console.log(require('./package.json').version)"
+          gh release create "v$ver" "dist-win/SSpotify-Setup.exe" --title "SSpotify v$ver" --notes "Compilación automática Android + Windows v$ver"
+          if ($LASTEXITCODE -ne 0) {
+            gh release upload "v$ver" "dist-win/SSpotify-Setup.exe" --clobber
+          }
+          if ($env:PUB_TOKEN) {
+            $env:GH_TOKEN = $env:PUB_TOKEN
+            gh release create "v$ver" "dist-win/SSpotify-Setup.exe" -R iansitooas/SSpotify-App --title "SSpotify v$ver (Android + Windows)" --notes "Descarga directa en 1 clic: Android (SSpotify.apk) y Windows (SSpotify-Setup.exe)."
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload "v$ver" "dist-win/SSpotify-Setup.exe" -R iansitooas/SSpotify-App --clobber
+            }
+          }
 
   publish-public:
     name: Publicar Descargas Públicas (Sin Código Fuente)
@@ -108,19 +125,7 @@ jobs:
       - name: Descargar Código Privado (solo para versión y portal)
         uses: actions/checkout@v4
 
-      - name: Descargar SSpotify.apk
-        uses: actions/download-artifact@v4
-        with:
-          name: SSpotify-Android-APK
-          path: release-assets
-
-      - name: Descargar SSpotify-Setup.exe
-        uses: actions/download-artifact@v4
-        with:
-          name: SSpotify-Windows-Setup
-          path: release-assets
-
-      - name: Publicar en Repo Público de Descargas (SSpotify-App)
+      - name: Publicar Portal Web y OTA en Repo Público (SSpotify-App)
         env:
           PUB_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
         run: |
@@ -128,12 +133,6 @@ jobs:
           APK_CODE=$(node -e "const fs=require('fs');const g=fs.readFileSync('mobile/android/app/build.gradle','utf8');const m=g.match(/versionCode\s+(\d+)/);console.log(m?m[1]:'0');")
           echo "Versión detectada: $VER (APK versionCode: $APK_CODE)"
 
-          # 1. Release en repo privado (respaldo)
-          GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh release create "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe \
-            --title "SSpotify v$VER" --notes "Compilación automática Android + Windows v$VER" 2>/dev/null \
-          || GH_TOKEN="${{ secrets.GITHUB_TOKEN }}" gh release upload "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe --clobber
-
-          # 2. Publicar portal web, OTA y binarios en iansitooas/SSpotify-App (SIN código fuente)
           if [ -n "$PUB_TOKEN" ]; then
             git clone "https://x-access-token:${PUB_TOKEN}@github.com/iansitooas/SSpotify-App.git" pub-repo
             mkdir -p pub-repo/docs/ota
@@ -151,12 +150,6 @@ jobs:
               git push origin main
             fi
             cd ..
-
-            GH_TOKEN="$PUB_TOKEN" gh release create "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe \
-              -R iansitooas/SSpotify-App \
-              --title "SSpotify v$VER (Android + Windows)" \
-              --notes "Descarga directa en 1 clic: Android (SSpotify.apk) y Windows (SSpotify-Setup.exe)." 2>/dev/null \
-            || GH_TOKEN="$PUB_TOKEN" gh release upload "v$VER" release-assets/SSpotify.apk release-assets/SSpotify-Setup.exe -R iansitooas/SSpotify-App --clobber
           else
             echo "::warning::PUBLISH_TOKEN secret no configurado"
           fi
