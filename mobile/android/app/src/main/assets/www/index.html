@@ -1624,11 +1624,11 @@
     }
 
     header {
-      background: rgba(0, 0, 0, 0.78) !important;
-      backdrop-filter: blur(22px) saturate(150%) !important;
-      -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+      background: rgba(5, 5, 7, 0.94) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       padding: 12px 16px !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
     }
 
     .header-logo {
@@ -1723,7 +1723,10 @@
       border: 1px solid rgba(255, 255, 255, 0.055) !important;
       border-radius: 14px !important;
       padding: 9px 10px !important;
-      transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease !important;
+      contain: layout style !important;
+      content-visibility: auto !important;
+      contain-intrinsic-size: auto 66px !important;
+      transition: background 0.12s ease, transform 0.1s ease !important;
     }
 
     .track-card:active,
@@ -1861,6 +1864,8 @@
     /* PLAYLIST DETAIL VIEW */
     .playlist-detail-view {
       background: radial-gradient(circle at 50% 0%, rgba(var(--sp-accent-rgb), 0.14) 0%, #000000 44%) !important;
+      overscroll-behavior-y: contain !important;
+      -webkit-overflow-scrolling: touch !important;
     }
 
     .pdv-cover {
@@ -1884,18 +1889,18 @@
       border-radius: 999px !important;
     }
 
-    /* FLOATING GLASS MINIPLAYER (LINER STYLE) */
+    /* FLOATING GLASS MINIPLAYER (LINER STYLE — OPTIMIZADO PARA CELU) */
     .bottom-player {
       left: 10px !important;
       right: 10px !important;
       bottom: calc(68px + var(--safe-bottom)) !important;
-      background: rgba(16, 16, 19, 0.86) !important;
-      backdrop-filter: blur(24px) saturate(165%) !important;
-      -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+      background: rgba(16, 16, 20, 0.92) !important;
+      backdrop-filter: blur(8px) !important;
+      -webkit-backdrop-filter: blur(8px) !important;
       border: 1px solid rgba(255, 255, 255, 0.1) !important;
       border-radius: 18px !important;
       padding: 8px 10px 10px 10px !important;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75) !important;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.65) !important;
       overflow: hidden !important;
     }
 
@@ -1932,11 +1937,11 @@
       justify-content: center !important;
     }
 
-    /* BOTTOM NAVIGATION BAR (LINER MINIMAL GLASS) */
+    /* BOTTOM NAVIGATION BAR (LINER MINIMAL — BAJO CONSUMO GPU) */
     .bottom-nav {
-      background: rgba(6, 6, 8, 0.92) !important;
-      backdrop-filter: blur(24px) saturate(160%) !important;
-      -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
+      background: rgba(6, 6, 8, 0.96) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
       height: calc(60px + var(--safe-bottom)) !important;
       padding-bottom: var(--safe-bottom) !important;
@@ -1976,10 +1981,11 @@
     }
 
     .mp-lyrics-wrap {
-      background: rgba(14, 14, 17, 0.72) !important;
+      background: rgba(14, 14, 17, 0.9) !important;
       border: 1px solid rgba(255, 255, 255, 0.08) !important;
       border-radius: 18px !important;
-      backdrop-filter: blur(18px) !important;
+      backdrop-filter: none !important;
+      overscroll-behavior-y: contain !important;
     }
 
     .mp-lyrics-line.active {
@@ -2005,11 +2011,11 @@
     }
 
     .toast {
-      background: rgba(18, 18, 22, 0.94) !important;
+      background: rgba(18, 18, 22, 0.96) !important;
       border: 1px solid rgba(var(--sp-accent-rgb), 0.28) !important;
       color: #ffffff !important;
       border-radius: 999px !important;
-      backdrop-filter: blur(16px) !important;
+      backdrop-filter: none !important;
     }
 
   </style>
@@ -2036,7 +2042,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.1.3</span>
+        <span id="otaHeaderVersion">v2.1.5</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -4173,64 +4179,69 @@
       };
     }
 
-    async function fetchAllSpotifyPlaylistPathfinderMobile(playlistId, accessToken, defaultCover, onProgress) {
+    function spotifyBase62ToHexMobile(b62) {
+      const alpha = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      let n = 0n;
+      for (let i = 0; i < b62.length; i++) {
+        const idx = alpha.indexOf(b62[i]);
+        if (idx < 0) return '';
+        n = n * 62n + BigInt(idx);
+      }
+      return n.toString(16).padStart(32, '0').slice(-32);
+    }
+
+    async function fetchAllSpotifyPlaylistPathfinderMobile(playlistId, accessToken, defaultCover, onProgress, initialItems = []) {
       if (!accessToken || !window.SSpotifyNative || typeof window.SSpotifyNative.fetchUrlWithBearer !== 'function') {
         return null;
       }
-      const ext = JSON.stringify({
-        persistedQuery: {
-          version: 1,
-          sha256Hash: '7982b11e21535cd2594badc40030b745671b61a1fa66766e569d45e6364f3422'
-        }
-      });
-      const collected = [];
-      const limit = 100;
-      let offset = 0;
-      let totalCount = Infinity;
-
-      for (let page = 0; page < 25; page++) {
-        const vars = JSON.stringify({ uri: `spotify:playlist:${playlistId}`, offset, limit });
-        const apiUrl = `https://api-partner.spotify.com/pathfinder/v1/query?operationName=fetchPlaylistContents&variables=${encodeURIComponent(vars)}&extensions=${encodeURIComponent(ext)}`;
-        let rawJson = '';
-        try {
-          rawJson = window.SSpotifyNative.fetchUrlWithBearer(apiUrl, accessToken) || '';
-        } catch {
-          rawJson = '';
-        }
-        if (!rawJson) break;
-
-        let parsed;
-        try {
-          parsed = JSON.parse(rawJson);
-        } catch {
-          break;
-        }
-        const content = parsed?.data?.playlistV2?.content;
-        const pageItems = content?.items;
-        if (!Array.isArray(pageItems) || pageItems.length === 0) break;
-
-        if (typeof content.totalCount === 'number' && content.totalCount > 0) {
-          totalCount = content.totalCount;
+      try {
+        const spUrl = `https://spclient.wg.spotify.com/playlist/v2/playlist/${playlistId}?decorate=revision,length,attributes`;
+        const spRaw = window.SSpotifyNative.fetchUrlWithBearer(spUrl, accessToken) || '';
+        if (!spRaw) return null;
+        const spJson = JSON.parse(spRaw);
+        const spItems = spJson?.contents?.items || [];
+        if (!Array.isArray(spItems) || spItems.length <= initialItems.length) {
+          return initialItems.length ? initialItems : null;
         }
 
-        for (let i = 0; i < pageItems.length; i++) {
-          const mapped = mapSpotifyPathfinderItem(pageItems[i], playlistId, offset + i, defaultCover);
-          if (mapped) {
-            mapped.trackOrder = collected.length + 1;
-            collected.push(mapped);
+        const collected = [...initialItems];
+        const total = Math.min(spItems.length, 1000);
+        for (let i = initialItems.length; i < total; i++) {
+          const uri = String(spItems[i]?.uri || '');
+          if (!uri.startsWith('spotify:track:')) continue;
+          const b62 = uri.slice('spotify:track:'.length);
+          const hex = spotifyBase62ToHexMobile(b62);
+          if (!hex) continue;
+          try {
+            const mRaw = window.SSpotifyNative.fetchUrlWithBearer(`https://spclient.wg.spotify.com/metadata/4/track/${hex}`, accessToken) || '';
+            if (mRaw) {
+              const mj = JSON.parse(mRaw);
+              const title = String(mj?.name || '').trim();
+              if (title) {
+                const artist = Array.isArray(mj?.artist)
+                  ? mj.artist.map(a => a?.name).filter(Boolean).join(', ')
+                  : 'Spotify';
+                collected.push({
+                  id: `sp_${playlistId}_${i}_${b62}`,
+                  title,
+                  artist: artist || 'Spotify',
+                  thumbnail: defaultCover || '',
+                  duration: mj?.duration ? Math.round(mj.duration / 1000) : 0,
+                  trackOrder: collected.length + 1
+                });
+              }
+            }
+          } catch {}
+          if (i % 5 === 0) {
+            if (typeof onProgress === 'function') onProgress(collected.length, total);
+            await new Promise(r => setTimeout(r, 4));
           }
         }
-
-        if (typeof onProgress === 'function') {
-          onProgress(collected.length, Number.isFinite(totalCount) ? totalCount : collected.length);
-        }
-
-        offset += pageItems.length;
-        if (offset >= totalCount || pageItems.length < limit) break;
-        await new Promise(r => setTimeout(r, 20));
+        if (typeof onProgress === 'function') onProgress(collected.length, total);
+        return collected.length ? collected : null;
+      } catch {
+        return null;
       }
-
-      return collected.length ? collected : null;
     }
 
     async function importSpotifyLinkMobile(query) {
@@ -4301,13 +4312,13 @@
           } catch {}
         }
 
-        // 1b. Si es playlist y tenemos fetchUrlWithBearer (APK v1.5.12+), paginar TODAS las canciones (+100, +500, +1000...)
-        if (info.type === 'playlist' && embedToken && window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrlWithBearer === 'function') {
+        // 1b. Si es playlist y tiene >= 95 temas, paginar TODAS las canciones (+100, +500, +1000...) vía spclient
+        if (info.type === 'playlist' && rawItems.length >= 95 && embedToken && window.SSpotifyNative && typeof window.SSpotifyNative.fetchUrlWithBearer === 'function') {
           resHeader.textContent = `Cargando "${collectionTitle}" completa...`;
           await new Promise(r => setTimeout(r, 15));
           const allTracks = await fetchAllSpotifyPlaylistPathfinderMobile(info.id, embedToken, defaultCover, (loaded, total) => {
             resHeader.textContent = `Cargando "${collectionTitle}": ${loaded}/${total} canciones...`;
-          });
+          }, rawItems);
           if (allTracks && allTracks.length >= rawItems.length) {
             rawItems = allTracks;
             usedFullPagination = true;
@@ -4619,7 +4630,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.1.4';
+    const CURRENT_CLIENT_VERSION = '2.1.5';
 
     // Selector de color de acento Liner en móvil (pistacho, menta, violeta, rosa, cian, ámbar)
     (function initMobileAccentTheme() {

@@ -1,6 +1,6 @@
 [package]
 name = "sspotify"
-version = "2.1.4"
+version = "2.1.5"
 description = "SSpotify — Reproductor de música en streaming estilo Liner"
 authors = ["SSpotify"]
 edition = "2021"
