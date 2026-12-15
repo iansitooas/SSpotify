@@ -62,7 +62,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "2.2.3";
+    private static final String DEFAULT_VERSION = "2.2.4";
     private static final double TARGET_DBFS = -16.0;
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";

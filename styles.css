@@ -3303,6 +3303,11 @@ body {
   position: relative;
 }
 
+/* Compensar el margen invisible de ~8px que Windows 11 agrega al maximizar ventanas sin bordes */
+body.window-maximized .liner-shell {
+  padding: 38px 14px 14px 12px !important;
+}
+
 .liner-shell::before {
   content: '';
   position: fixed;

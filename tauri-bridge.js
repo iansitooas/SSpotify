@@ -190,9 +190,13 @@
 
     const syncMaxIcon = async () => {
       try {
-        const maxed = await getWin()?.isMaximized?.();
+        const maxed = Boolean(await getWin()?.isMaximized?.());
         btnMax.innerHTML = maxed ? ICON_RESTORE : ICON_MAX;
         btnMax.title = maxed ? 'Restaurar' : 'Maximizar';
+        document.body.classList.toggle('window-maximized', maxed);
+        bar.style.top = maxed ? '6px' : '0px';
+        bar.style.left = maxed ? '8px' : '0px';
+        bar.style.right = maxed ? '8px' : '0px';
       } catch {}
     };
     window.addEventListener('resize', () => {
