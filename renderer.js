@@ -747,10 +747,9 @@ function renderTracksTable() {
       .join('');
 
     const isOffline = Boolean(track.filePath);
-    const storageBadge = '';
-    const convertBtnHtml = isOffline
-      ? `<button class="liner-mini-offline-btn is-offline" title="Disponible offline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></button>`
-      : `<button class="liner-mini-offline-btn btn-make-local" title="Escuchar offline (descargar)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"></path><polyline points="7.5 10.5 12 15 16.5 10.5"></polyline><path d="M5 19.5h14"></path></svg></button>`;
+    const offlineDotHtml = isOffline
+      ? `<span class="liner-offline-dot-badge" title="Disponible offline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>`
+      : '';
 
     row.innerHTML = `
       <div class="track-num">${isPlayingThis ? '▶' : idx + 1}</div>
@@ -760,39 +759,24 @@ function renderTracksTable() {
       </div>
       <div class="track-artist-col" title="${track.artist}">
         <span>${track.artist}</span>
-        ${storageBadge}
       </div>
       <div class="track-actions-col">
-        <button class="btn-move-track-up" title="Subir posición (mover arriba)">
+        ${offlineDotHtml}
+        <button class="btn-move-track-up" title="Subir posición">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="18 15 12 9 6 15"></polyline>
           </svg>
         </button>
-        <button class="btn-move-track-down" title="Bajar posición (mover abajo)">
+        <button class="btn-move-track-down" title="Bajar posición">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="6 9 12 15 18 9"></polyline>
           </svg>
         </button>
-        <select class="playlist-Assign-select" title="Añadir o quitar de una Playlist">
-          <option value="">+ Playlist</option>
-          ${playlistOptions}
-        </select>
-        ${convertBtnHtml}
-        ${
-          track.filePath
-            ? `<button class="row-icon-btn btn-folder" title="Mostrar archivo MP3 en carpeta">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                </svg>
-              </button>`
-            : ''
-        }
-        <button class="row-icon-btn danger btn-delete" title="Eliminar canción">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
-            <path d="M10 11v6"></path>
-            <path d="M14 11v6"></path>
+        <button class="liner-dots-btn btn-track-more" title="Opciones">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <circle cx="5" cy="12" r="1.8"></circle>
+            <circle cx="12" cy="12" r="1.8"></circle>
+            <circle cx="19" cy="12" r="1.8"></circle>
           </svg>
         </button>
       </div>
@@ -852,6 +836,20 @@ tracksListEl.addEventListener('click', async (e) => {
   if (e.target.closest('.btn-move-track-down')) {
     e.stopPropagation();
     if (idx < cachedVisibleTracks.length - 1) moveTrackPosition(idx, idx + 1);
+    return;
+  }
+
+  if (e.target.closest('.btn-track-more')) {
+    e.stopPropagation();
+    const btn = e.target.closest('.btn-track-more');
+    const r = btn.getBoundingClientRect();
+    openContextMenu(r.left - 180, r.bottom + 6, {
+      title: track.title,
+      artist: track.artist,
+      trackId: track.id,
+      localTrack: track,
+      searchItem: null
+    });
     return;
   }
 
@@ -2400,11 +2398,15 @@ async function handleAnalyze() {
   analyzedCollectionTitle.textContent = collectionTitle;
   analyzedCountText.textContent = `${analyzedItems.length} canciones encontradas`;
 
-  if (
+  const isCollectionSource =
     sourceType.includes('playlist') ||
     sourceType.includes('album') ||
-    sourceType === 'shared-playlist'
-  ) {
+    sourceType === 'shared-playlist';
+  const searchBatchBar = document.getElementById('searchBatchBar');
+  if (searchBatchBar) {
+    searchBatchBar.classList.toggle('hidden', !isCollectionSource);
+  }
+  if (isCollectionSource) {
     chkCreatePlaylist.checked = true;
     targetPlaylistNameInput.value = targetPlaylistCleanName || collectionTitle;
   } else {
@@ -2412,7 +2414,7 @@ async function handleAnalyze() {
     targetPlaylistNameInput.value = '';
   }
 
-  renderAnalyzedItems();
+  renderAnalyzedItems(isCollectionSource);
 }
 
 function buildStreamTrackFromSearchItem(item) {
@@ -2447,7 +2449,10 @@ function handlePlayOrDownloadSearchResult(item) {
   }
 }
 
-function renderAnalyzedItems() {
+let lastAnalyzedIsCollection = false;
+
+function renderAnalyzedItems(isCollection = lastAnalyzedIsCollection) {
+  lastAnalyzedIsCollection = Boolean(isCollection);
   topResultCard.innerHTML = '';
   analyzedItemsList.innerHTML = '';
 
@@ -2457,6 +2462,13 @@ function renderAnalyzedItems() {
   const topLocal = findMatchingLocalTrack(top);
   const topOffline = Boolean(topLocal && topLocal.filePath);
   topResultCard.innerHTML = `
+    <button class="liner-dots-btn liner-top-dots-btn" id="btnTopResultMore" title="Opciones">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+        <circle cx="5" cy="12" r="1.8"></circle>
+        <circle cx="12" cy="12" r="1.8"></circle>
+        <circle cx="19" cy="12" r="1.8"></circle>
+      </svg>
+    </button>
     ${
       top.thumbnail
         ? `<img class="sp-top-thumb" src="${top.thumbnail}" loading="lazy" decoding="async" alt="" />`
@@ -2466,7 +2478,7 @@ function renderAnalyzedItems() {
     <div class="sp-top-sub">
       <span>${top.artist}</span>
       ${top.duration ? `<span>• ${formatDuration(top.duration)}</span>` : ''}
-      <span class="sp-top-pill">${topOffline ? 'Offline' : 'Canción'}</span>
+      ${topOffline ? `<span class="sp-top-pill">Offline</span>` : ''}
     </div>
     <button class="sp-top-play-fab" title="Reproducir ahora">
       <svg viewBox="0 0 24 24" fill="currentColor">
@@ -2475,9 +2487,22 @@ function renderAnalyzedItems() {
     </button>
   `;
 
-  topResultCard.onclick = () => {
+  topResultCard.onclick = (e) => {
+    if (e.target.closest('#btnTopResultMore')) return;
     handlePlayOrDownloadSearchResult(top);
   };
+  topResultCard.querySelector('#btnTopResultMore')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const r = e.currentTarget.getBoundingClientRect();
+    const currentMatch = findMatchingLocalTrack(top);
+    openContextMenu(r.left - 170, r.bottom + 6, {
+      title: top.title,
+      artist: top.artist,
+      trackId: currentMatch ? currentMatch.id : null,
+      localTrack: currentMatch,
+      searchItem: top
+    });
+  });
   topResultCard.oncontextmenu = (e) => {
     e.preventDefault();
     const currentMatch = findMatchingLocalTrack(top);
@@ -2498,7 +2523,7 @@ function renderAnalyzedItems() {
     div.className = 'analyzed-item';
     div.innerHTML = `
       <div class="analyzed-item-left">
-        <input type="checkbox" class="item-chk" ${item.selected ? 'checked' : ''} />
+        ${lastAnalyzedIsCollection ? `<input type="checkbox" class="item-chk" ${item.selected ? 'checked' : ''} />` : ''}
         <div class="analyzed-thumb-wrap" title="Reproducir ahora">
           ${item.thumbnail ? `<img src="${item.thumbnail}" loading="lazy" decoding="async" alt="" />` : ''}
           <div class="analyzed-thumb-play">
@@ -2513,20 +2538,28 @@ function renderAnalyzedItems() {
         </div>
       </div>
       <div class="analyzed-item-right">
+        ${
+          isOfflineSaved
+            ? `<span class="liner-offline-dot-badge" title="Disponible offline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>`
+            : ''
+        }
         ${item.duration ? `<span class="analyzed-duration">${formatDuration(item.duration)}</span>` : ''}
-        <button class="liner-mini-offline-btn quick-single-dl-btn ${isOfflineSaved ? 'is-offline saved' : ''}" title="${isOfflineSaved ? 'Disponible offline' : 'Escuchar offline (descargar)'}">
-          ${
-            isOfflineSaved
-              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
-              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"></path><polyline points="7.5 10.5 12 15 16.5 10.5"></polyline><path d="M5 19.5h14"></path></svg>`
-          }
+        <button class="liner-dots-btn btn-search-more" title="Opciones">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+            <circle cx="5" cy="12" r="1.8"></circle>
+            <circle cx="12" cy="12" r="1.8"></circle>
+            <circle cx="19" cy="12" r="1.8"></circle>
+          </svg>
         </button>
       </div>
     `;
 
-    div.querySelector('.item-chk').addEventListener('change', (e) => {
-      analyzedItems[idx].selected = e.target.checked;
-    });
+    const chk = div.querySelector('.item-chk');
+    if (chk) {
+      chk.addEventListener('change', (e) => {
+        analyzedItems[idx].selected = e.target.checked;
+      });
+    }
 
     div.querySelector('.analyzed-thumb-wrap').addEventListener('click', () => {
       handlePlayOrDownloadSearchResult(item);
@@ -2535,13 +2568,18 @@ function renderAnalyzedItems() {
       handlePlayOrDownloadSearchResult(item);
     });
 
-    const quickDelBtn = div.querySelector('.quick-single-del-btn');
-    if (quickDelBtn && localMatch) {
-      quickDelBtn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await deleteLocalTrackFlow(localMatch);
+    div.querySelector('.btn-search-more').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      const currentMatch = findMatchingLocalTrack(item);
+      openContextMenu(r.left - 180, r.bottom + 6, {
+        title: item.title,
+        artist: item.artist,
+        trackId: currentMatch ? currentMatch.id : null,
+        localTrack: currentMatch,
+        searchItem: item
       });
-    }
+    });
 
     div.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -2553,15 +2591,6 @@ function renderAnalyzedItems() {
         localTrack: currentMatch,
         searchItem: item
       });
-    });
-
-    div.querySelector('.quick-single-dl-btn').addEventListener('click', () => {
-      const currentMatch = findMatchingLocalTrack(item);
-      if (currentMatch && currentMatch.filePath) {
-        handlePlayOrDownloadSearchResult(item);
-      } else {
-        triggerBatchDownload([item]);
-      }
     });
 
     frag.appendChild(div);
@@ -2778,17 +2807,26 @@ document.getElementById('btnOfflineCurrentPlaylist')?.addEventListener('click', 
   triggerBatchDownload(items);
 });
 
-// ==================== MENU CONTEXTUAL CLIC DERECHO & BORRADO RÁPIDO ====================
+// ==================== MENU DE 3 PUNTITOS / CLIC DERECHO & GUARDAR EN PLAYLIST ====================
 const customContextMenu = document.getElementById('customContextMenu');
 const ctxTrackTitle = document.getElementById('ctxTrackTitle');
 const ctxTrackArtist = document.getElementById('ctxTrackArtist');
 const ctxActionPlay = document.getElementById('ctxActionPlay');
+const ctxActionAddToPlaylist = document.getElementById('ctxActionAddToPlaylist');
 const ctxActionFolder = document.getElementById('ctxActionFolder');
 const ctxActionOffline = document.getElementById('ctxActionOffline');
 const ctxActionOfflineText = document.getElementById('ctxActionOfflineText');
+const ctxDeleteDivider = document.getElementById('ctxDeleteDivider');
 const ctxActionDelete = document.getElementById('ctxActionDelete');
 
+const modalAddToPlaylist = document.getElementById('modalAddToPlaylist');
+const atpTrackSubtitle = document.getElementById('atpTrackSubtitle');
+const atpNewPlaylistInput = document.getElementById('atpNewPlaylistInput');
+const btnAtpCreateAndAdd = document.getElementById('btnAtpCreateAndAdd');
+const atpPlaylistList = document.getElementById('atpPlaylistList');
+
 let contextMenuTarget = null;
+let addToPlaylistTarget = null;
 
 function openContextMenu(x, y, data) {
   if (!customContextMenu) return;
@@ -2800,13 +2838,14 @@ function openContextMenu(x, y, data) {
   if (ctxActionFolder) ctxActionFolder.style.display = hasOfflineFile ? 'flex' : 'none';
   if (ctxActionOffline) {
     ctxActionOffline.style.display = hasOfflineFile ? 'none' : 'flex';
-    if (ctxActionOfflineText) ctxActionOfflineText.textContent = 'Descargar offline (MP3)';
+    if (ctxActionOfflineText) ctxActionOfflineText.textContent = 'Descargar offline';
   }
   if (ctxActionDelete) ctxActionDelete.style.display = data.localTrack ? 'flex' : 'none';
+  if (ctxDeleteDivider) ctxDeleteDivider.style.display = data.localTrack ? 'block' : 'none';
 
   customContextMenu.classList.remove('hidden');
-  const menuWidth = 230;
-  const menuHeight = 220;
+  const menuWidth = 225;
+  const menuHeight = 230;
   const posX = Math.min(x, window.innerWidth - menuWidth - 10);
   const posY = Math.min(y, window.innerHeight - menuHeight - 10);
   customContextMenu.style.left = `${Math.max(10, posX)}px`;
@@ -2817,6 +2856,103 @@ function closeContextMenu() {
   if (customContextMenu) customContextMenu.classList.add('hidden');
   contextMenuTarget = null;
 }
+
+function renderAddToPlaylistModalList() {
+  if (!atpPlaylistList || !addToPlaylistTarget) return;
+  const targetTrack = addToPlaylistTarget.localTrack || findMatchingLocalTrack(addToPlaylistTarget.searchItem);
+  const pls = library.playlists || [];
+  atpPlaylistList.innerHTML = '';
+
+  if (!pls.length) {
+    atpPlaylistList.innerHTML = `<div style="font-size:12.5px;color:var(--sp-subdued);padding:8px 4px;">Aún no tienes playlists. Crea una arriba.</div>`;
+    return;
+  }
+
+  pls.forEach((pl) => {
+    const inPl = Boolean(targetTrack && Array.isArray(pl.trackIds) && pl.trackIds.includes(targetTrack.id));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `liner-atp-item ${inPl ? 'in-playlist' : ''}`;
+    btn.innerHTML = `
+      <div>
+        <div class="liner-atp-item-name">${pl.name}</div>
+        <div class="liner-atp-item-count">${(pl.trackIds || []).length} canciones</div>
+      </div>
+      <span class="liner-atp-check">${inPl ? '✓' : ''}</span>
+    `;
+    btn.addEventListener('click', async () => {
+      await addOrToggleTargetInPlaylist(pl.id, pl.name);
+    });
+    atpPlaylistList.appendChild(btn);
+  });
+}
+
+async function addOrToggleTargetInPlaylist(playlistId, playlistName) {
+  if (!addToPlaylistTarget) return;
+  const existing = addToPlaylistTarget.localTrack || findMatchingLocalTrack(addToPlaylistTarget.searchItem);
+  if (existing) {
+    library = await window.soundVault.toggleTrackInPlaylist({
+      playlistId,
+      trackId: existing.id
+    });
+    addToPlaylistTarget.localTrack = (library.tracks || []).find((t) => t.id === existing.id) || existing;
+  } else if (addToPlaylistTarget.searchItem) {
+    library = await window.soundVault.addStreamTrackToPlaylist({
+      playlistId,
+      item: addToPlaylistTarget.searchItem
+    });
+    addToPlaylistTarget.localTrack = findMatchingLocalTrack(addToPlaylistTarget.searchItem);
+  }
+  renderAll();
+  renderAddToPlaylistModalList();
+  showToast(`✓ "${addToPlaylistTarget.title}" guardada en "${playlistName}"`);
+}
+
+function openAddToPlaylistModal(target) {
+  if (!target || !modalAddToPlaylist) return;
+  addToPlaylistTarget = { ...target };
+  if (atpTrackSubtitle) {
+    atpTrackSubtitle.textContent = `${target.title || 'Canción'}${target.artist ? ' • ' + target.artist : ''}`;
+  }
+  if (atpNewPlaylistInput) atpNewPlaylistInput.value = '';
+  renderAddToPlaylistModalList();
+  modalAddToPlaylist.classList.remove('hidden');
+}
+
+document.getElementById('btnCloseAtpModal')?.addEventListener('click', () => {
+  modalAddToPlaylist?.classList.add('hidden');
+});
+modalAddToPlaylist?.addEventListener('click', (e) => {
+  if (e.target === modalAddToPlaylist) modalAddToPlaylist.classList.add('hidden');
+});
+
+btnAtpCreateAndAdd?.addEventListener('click', async () => {
+  const name = (atpNewPlaylistInput?.value || '').trim();
+  if (!name) {
+    atpNewPlaylistInput?.focus();
+    return;
+  }
+  library = await window.soundVault.createPlaylist({ name, description: '', coverPath: '' });
+  const created = (library.playlists || []).slice().reverse().find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (atpNewPlaylistInput) atpNewPlaylistInput.value = '';
+  if (created) {
+    await addOrToggleTargetInPlaylist(created.id, created.name);
+  } else {
+    renderAll();
+    renderAddToPlaylistModalList();
+  }
+});
+
+atpNewPlaylistInput?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') btnAtpCreateAndAdd?.click();
+});
+
+ctxActionAddToPlaylist?.addEventListener('click', () => {
+  if (!contextMenuTarget) return;
+  const target = { ...contextMenuTarget };
+  closeContextMenu();
+  openAddToPlaylistModal(target);
+});
 
 window.addEventListener('click', (e) => {
   if (customContextMenu && !customContextMenu.contains(e.target)) {

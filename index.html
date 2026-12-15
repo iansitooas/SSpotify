@@ -329,16 +329,15 @@
             </div>
           </div>
 
-          <!-- SPOTIFY-STYLE SEARCH RESULTS -->
+          <!-- LINER-STYLE SEARCH RESULTS -->
           <div id="analyzedResultsSection" class="sp-search-results hidden">
-            <div class="sp-results-topbar">
-              <div>
-                <span class="sp-results-tag">RESULTADOS ENCONTRADOS</span>
+            <div class="sp-results-topbar liner-results-header">
+              <div class="liner-results-heading">
                 <h2 id="analyzedCollectionTitle">Canciones</h2>
                 <span id="analyzedCountText" class="sp-results-count">0 canciones</span>
               </div>
 
-              <div class="sp-batch-bar">
+              <div class="sp-batch-bar hidden" id="searchBatchBar">
                 <label class="sp-chk-label">
                   <input type="checkbox" id="chkCreatePlaylist" />
                   <span>Guardar en playlist:</span>
@@ -356,7 +355,7 @@
                     <polyline points="7 10 12 15 17 10"></polyline>
                     <line x1="12" y1="15" x2="12" y2="3"></line>
                   </svg>
-                  <span id="btnDownloadSelectedText">Descargar offline</span>
+                  <span id="btnDownloadSelectedText">Importar offline</span>
                 </button>
               </div>
             </div>
@@ -663,43 +662,71 @@
     </div>
   </div>
 
-  <!-- MENU CONTEXTUAL CLIC DERECHO (ESTILO SPOTIFY) -->
-  <div id="customContextMenu" class="sp-context-menu hidden">
+  <!-- MENU DE 3 PUNTITOS / CLIC DERECHO (ESTILO LINER) -->
+  <div id="customContextMenu" class="sp-context-menu liner-ctx-menu hidden">
     <div class="sp-ctx-header">
       <div class="sp-ctx-title" id="ctxTrackTitle">Canción</div>
       <div class="sp-ctx-artist" id="ctxTrackArtist">Artista</div>
     </div>
     <div class="sp-ctx-divider"></div>
     <button class="sp-ctx-item" id="ctxActionPlay">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
         <polygon points="6 4 20 12 6 20 6 4"></polygon>
       </svg>
       <span>Reproducir</span>
     </button>
+    <button class="sp-ctx-item" id="ctxActionAddToPlaylist">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+      <span>Guardar en playlist...</span>
+    </button>
+    <button class="sp-ctx-item" id="ctxActionOffline">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4v11"></path>
+        <polyline points="7.5 10.5 12 15 16.5 10.5"></polyline>
+        <path d="M5 19.5h14"></path>
+      </svg>
+      <span id="ctxActionOfflineText">Descargar offline</span>
+    </button>
     <button class="sp-ctx-item" id="ctxActionFolder">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
       </svg>
       <span>Mostrar en carpeta</span>
     </button>
-    <button class="sp-ctx-item" id="ctxActionOffline">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-        <polyline points="7 10 12 15 17 10"></polyline>
-        <line x1="12" y1="15" x2="12" y2="3"></line>
-      </svg>
-      <span id="ctxActionOfflineText">Descargar offline</span>
-    </button>
-    <div class="sp-ctx-divider"></div>
+    <div class="sp-ctx-divider" id="ctxDeleteDivider"></div>
     <button class="sp-ctx-item danger" id="ctxActionDelete">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <polyline points="3 6 5 6 21 6"></polyline>
         <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
         <path d="M10 11v6"></path>
         <path d="M14 11v6"></path>
       </svg>
-      <span>Eliminar canción del equipo</span>
+      <span>Eliminar de biblioteca</span>
     </button>
+  </div>
+
+  <!-- MODAL: GUARDAR EN PLAYLIST (NUEVA O EXISTENTE) -->
+  <div id="modalAddToPlaylist" class="modal-backdrop hidden">
+    <div class="modal-box liner-atp-modal">
+      <div class="liner-atp-header">
+        <div>
+          <h3>Guardar en playlist</h3>
+          <p class="liner-atp-track" id="atpTrackSubtitle">Canción</p>
+        </div>
+        <button type="button" class="drive-close-x" id="btnCloseAtpModal" title="Cerrar">✕</button>
+      </div>
+
+      <div class="liner-atp-create-row">
+        <input type="text" id="atpNewPlaylistInput" placeholder="Crear nueva playlist..." maxlength="48" />
+        <button type="button" class="sp-btn-green liner-atp-create-btn" id="btnAtpCreateAndAdd">+ Crear</button>
+      </div>
+
+      <div class="liner-atp-list-label">Tus playlists</div>
+      <div id="atpPlaylistList" class="liner-atp-list"></div>
+    </div>
   </div>
 
   <!-- TOAST NOTIFICATION -->
