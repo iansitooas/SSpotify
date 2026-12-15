@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.2.1";
+const APP_VERSION: &str = "2.2.2";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -1268,6 +1268,7 @@ fn parse_semver_tuple(v: &str) -> (u32, u32, u32) {
 #[tauri::command]
 fn updater_get_info() -> Value {
     json!({
+        "version": APP_VERSION,
         "localVersion": APP_VERSION,
         "githubRepo": "iansitooas/SSpotify",
         "githubBranch": "main"
@@ -1276,34 +1277,57 @@ fn updater_get_info() -> Value {
 
 #[tauri::command]
 async fn updater_check(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
-    let resp = ctx
+    let mut remote_tag = String::new();
+
+    // 1. Consultar último Release oficial en GitHub
+    if let Ok(r) = ctx
         .proxy
         .http
         .get("https://api.github.com/repos/iansitooas/SSpotify/releases/latest")
-        .header("User-Agent", "SSpotify-Updater")
+        .header("User-Agent", "Flux-Updater")
         .header("Accept", "application/vnd.github+json")
         .send()
-        .await;
-
-    let Ok(r) = resp else {
-        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "Sin conexión a GitHub" }));
-    };
-    if !r.status().is_success() {
-        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "No se pudo consultar GitHub Releases" }));
+        .await
+    {
+        if r.status().is_success() {
+            if let Ok(data) = r.json::<Value>().await {
+                if let Some(t) = data.get("tag_name").and_then(|v| v.as_str()) {
+                    remote_tag = t.trim_start_matches(['v', 'V']).to_string();
+                }
+            }
+        }
     }
-    let data: Value = r.json().await.unwrap_or_else(|_| json!({}));
-    let tag = data
-        .get("tag_name")
-        .and_then(|v| v.as_str())
-        .unwrap_or(APP_VERSION)
-        .trim_start_matches(['v', 'V'])
-        .to_string();
-    let has_update = parse_semver_tuple(&tag) > parse_semver_tuple(APP_VERSION);
+
+    // 2. Fallback directo a package.json en main si GitHub API devolvió rate-limit
+    if remote_tag.is_empty() {
+        if let Ok(r) = ctx
+            .proxy
+            .http
+            .get("https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json")
+            .header("User-Agent", "Flux-Updater")
+            .send()
+            .await
+        {
+            if r.status().is_success() {
+                if let Ok(data) = r.json::<Value>().await {
+                    if let Some(v) = data.get("version").and_then(|v| v.as_str()) {
+                        remote_tag = v.trim_start_matches(['v', 'V']).to_string();
+                    }
+                }
+            }
+        }
+    }
+
+    if remote_tag.is_empty() {
+        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "Sin conexión a GitHub" }));
+    }
+
+    let has_update = parse_semver_tuple(&remote_tag) > parse_semver_tuple(APP_VERSION);
     Ok(json!({
         "ok": true,
         "hasUpdate": has_update,
         "localVersion": APP_VERSION,
-        "remoteVersion": tag
+        "remoteVersion": remote_tag
     }))
 }
 
@@ -1314,7 +1338,7 @@ async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Va
         .proxy
         .http
         .get(url)
-        .header("User-Agent", "SSpotify-Updater")
+        .header("User-Agent", "Flux-Updater")
         .timeout(std::time::Duration::from_secs(180))
         .send()
         .await
@@ -1330,7 +1354,7 @@ async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Va
     if bytes.len() < 1_000_000 {
         return Ok(json!({ "ok": false, "error": "Instalador incompleto" }));
     }
-    let out_path = std::env::temp_dir().join("SSpotify-Setup.exe");
+    let out_path = std::env::temp_dir().join("Flux-Setup.exe");
     fs::write(&out_path, &bytes).map_err(|e| format!("No se pudo guardar instalador: {}", e))?;
 
     let _ = Command::new(&out_path).spawn();

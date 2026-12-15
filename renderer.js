@@ -2393,29 +2393,37 @@ const updateAvailableBanner = document.getElementById('updateAvailableBanner');
 const updateBannerText = document.getElementById('updateBannerText');
 const appVersionBadge = document.getElementById('appVersionBadge');
 
-async function loadUpdaterMetadata(silentCheck = false, restartIfUpdated = false) {
+async function loadUpdaterMetadata(silentCheck = false, autoInstall = false) {
   const info = await window.soundVault.getUpdaterInfo();
-  if (appVersionBadge) appVersionBadge.textContent = `v${info.version}`;
+  const curVer = info.version || info.localVersion || '';
+  if (appVersionBadge && curVer) appVersionBadge.textContent = `v${curVer}`;
 
   const res = await window.soundVault.checkForUpdates();
   if (res.ok && res.hasUpdate) {
-    updateBannerText.textContent = `¡Nueva actualización v${res.remoteVersion} descargada y lista!`;
+    updateBannerText.textContent = `¡Nueva actualización v${res.remoteVersion} disponible!`;
     updateAvailableBanner.classList.remove('hidden');
-    if (restartIfUpdated) {
-      showToast(`¡Actualización v${res.remoteVersion} descargada! Reiniciando SSpotify...`);
-      setTimeout(() => {
-        window.soundVault.restartApp();
-      }, 900);
+    if (autoInstall) {
+      showToast(`⬇️ Descargando Flux v${res.remoteVersion}...`);
+      const applied = await window.soundVault.applyUpdate();
+      if (!applied?.ok) {
+        showToast(`Error al descargar actualización: ${applied?.error || 'Intenta de nuevo'}`);
+      } else {
+        showToast(`Instalando Flux v${res.remoteVersion}...`);
+      }
     } else if (!silentCheck) {
-      showToast(`Actualización v${res.remoteVersion} lista para aplicar`);
+      showToast(`Actualización v${res.remoteVersion} disponible`);
     }
   } else if (!silentCheck) {
-    showToast(`SSpotify ya está en la última versión (v${info.version})`);
+    if (!res.ok) {
+      showToast(`No se pudo comprobar actualizaciones: ${res.error || 'Sin conexión'}`);
+    } else {
+      showToast(`Flux ya está en la última versión (v${curVer})`);
+    }
   }
 }
 
 document.getElementById('btnOpenUpdaterModal')?.addEventListener('click', () => {
-  showToast('Buscando y descargando actualizaciones...');
+  showToast('Buscando actualizaciones de Flux...');
   loadUpdaterMetadata(false, true);
 });
 
@@ -2423,13 +2431,17 @@ document.getElementById('btnInstallUpdateNow')?.addEventListener('click', async 
   const btn = document.getElementById('btnInstallUpdateNow');
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Descargando y reiniciando...';
+    btn.textContent = 'Descargando instalador...';
   }
-  showToast('Descargando actualización y reiniciando SSpotify...');
-  await window.soundVault.applyUpdate();
-  setTimeout(() => {
-    window.soundVault.restartApp();
-  }, 600);
+  showToast('⬇️ Descargando nueva versión de Flux...');
+  const res = await window.soundVault.applyUpdate();
+  if (!res?.ok) {
+    showToast(`Error al actualizar: ${res?.error || 'Intenta nuevamente'}`);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Actualizar ahora';
+    }
+  }
 });
 
 // Comprobar actualizaciones automáticamente cada 2 minutos en segundo plano

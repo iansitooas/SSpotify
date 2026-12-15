@@ -62,12 +62,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "2.2.1";
+    private static final String DEFAULT_VERSION = "2.2.2";
     private static final double TARGET_DBFS = -16.0;
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";
-    private static final String GITHUB_PKG_URL = "https://iansitooas.github.io/SSpotify-App/ota/version.json";
-    private static final String GITHUB_INDEX_URL = "https://iansitooas.github.io/SSpotify-App/ota/mobile.html";
+    private static final String GITHUB_PKG_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json";
+    private static final String GITHUB_INDEX_URL = "https://raw.githubusercontent.com/iansitooas/SSpotify/main/mobile/www/index.html";
 
     private WebView webView;
     private ScheduledExecutorService otaScheduler;
@@ -604,7 +604,7 @@ public class MainActivity extends AppCompatActivity {
                     String remoteVersion = json.optString("version", DEFAULT_VERSION);
                     String remoteApkVersion = json.optString("apkVersion", remoteVersion);
                     long remoteApkCode = json.optLong("apkVersionCode", 0L);
-                    String remoteApkUrl = json.optString("apkUrl", "https://github.com/iansitooas/SSpotify-App/releases/latest/download/SSpotify.apk");
+                    String remoteApkUrl = json.optString("apkUrl", "https://github.com/iansitooas/SSpotify/releases/latest/download/SSpotify.apk");
 
                     boolean needsApkUpdate = remoteApkCode > getInstalledVersionCode();
                     if (needsApkUpdate) {
