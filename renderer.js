@@ -421,58 +421,40 @@ function parseCanonicalTrack(item) {
   return { fullTitle, segments, artistTokens, candidates, hasRemix };
 }
 
+function extractItemVideoId(item) {
+  if (!item) return '';
+  if (item.videoId) return String(item.videoId).trim();
+  const src = String(item.url || item.sourceUrl || '');
+  const m = src.match(/(?:v=|youtu\.be\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
+}
+
 function isSameCanonicalTrack(a, b) {
   if (!a || !b) return false;
   if (a.id && b.id && a.id === b.id) return true;
-  const pa = parseCanonicalTrack(a);
-  const pb = parseCanonicalTrack(b);
-  if (!pa.fullTitle || !pb.fullTitle) return false;
-  if (pa.hasRemix !== pb.hasRemix) return false;
-  if (pa.fullTitle === pb.fullTitle) {
-    if (!pa.artistTokens.size || !pb.artistTokens.size) return true;
-    for (const w of pa.artistTokens) {
-      if (w.length >= 3 && pb.artistTokens.has(w)) return true;
-    }
-    if (pa.segments.length >= 2) return true;
-  }
-  for (const ca of pa.candidates) {
-    for (const cb of pb.candidates) {
-      if (ca.title === cb.title && ca.title.length >= 2) {
-        const hasA = ca.artistTokens.size > 0;
-        const hasB = cb.artistTokens.size > 0;
-        if (!hasA || !hasB) return true;
-        for (const w of ca.artistTokens) {
-          if (w.length >= 3 && cb.artistTokens.has(w)) return true;
-        }
-      }
-    }
-  }
-  const checkCombined = (single, multi) => {
-    for (const cm of multi.candidates) {
-      if (!cm.title || !cm.artistTokens.size) continue;
-      if (single.fullTitle.includes(cm.title) && single.fullTitle !== cm.title) {
-        const rem = single.fullTitle.replace(cm.title, ' ').match(/[a-z0-9]+/g) || [];
-        if (
-          rem.length > 0 &&
-          rem.some((w) => w.length >= 3 && cm.artistTokens.has(w)) &&
-          rem.every((w) => w.length <= 2 || cm.artistTokens.has(w))
-        ) {
-          return true;
-        }
-      }
-    }
-    return false;
-  };
-  if (checkCombined(pa, pb) || checkCombined(pb, pa)) return true;
+  if (a.filePath && b.filePath && a.filePath === b.filePath) return true;
+  const va = extractItemVideoId(a);
+  const vb = extractItemVideoId(b);
+  if (va && vb && va === vb) return true;
   return false;
 }
 
 function findMatchingLocalTrack(item) {
   if (!item || !Array.isArray(library.tracks)) return null;
-  const tTitle = (item.title || '').toLowerCase().trim();
-  const exact = library.tracks.find((trk) => (trk.title || '').toLowerCase().trim() === tTitle);
-  if (exact) return exact;
-  return library.tracks.find((trk) => isSameCanonicalTrack(trk, item)) || null;
+  if (item.id) {
+    const byId = library.tracks.find((trk) => trk.id === item.id);
+    if (byId) return byId;
+  }
+  const vid = extractItemVideoId(item);
+  if (vid) {
+    const byVid = library.tracks.find((trk) => extractItemVideoId(trk) === vid);
+    if (byVid) return byVid;
+  }
+  if (item.filePath) {
+    const byPath = library.tracks.find((trk) => trk.filePath && trk.filePath === item.filePath);
+    if (byPath) return byPath;
+  }
+  return null;
 }
 
 function getVisibleTracks() {
@@ -1198,8 +1180,10 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     audio.src = targetSrc;
     npArtist.textContent = `${track.artist}${res.cached ? ' • ⚡ Caché' : ''}`;
   } else {
-    audio.removeAttribute('crossorigin');
-    audio.src = toFileUrl(track.filePath);
+    const localSrc = toFileUrl(track.filePath);
+    if (localSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
+    else audio.removeAttribute('crossorigin');
+    audio.src = localSrc;
   }
 
   resetAutoLevelForTrack(track.id || `${track.artist}-${track.title}`);

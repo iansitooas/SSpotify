@@ -1,6 +1,6 @@
 {
   "name": "sspotify",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "SSpotify — Reproductor de música en streaming estilo Liner (Tauri v2 + Rust)",
   "author": "SSpotify",
   "scripts": {

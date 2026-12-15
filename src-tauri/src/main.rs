@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.1.0";
+const APP_VERSION: &str = "2.1.1";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -918,12 +918,20 @@ async fn download_start(
                     "thumbnailUrl": thumb_url,
                     "addedAt": now_ms()
                 });
+                let fp_str = final_mp3.to_string_lossy().to_string();
                 if let Some(tracks) = lib.get_mut("tracks").and_then(|t| t.as_array_mut()) {
                     if let Some(pos) = tracks.iter().position(|t| {
-                        t.get("title")
+                        let same_vid = !vid.is_empty()
+                            && t.get("videoId")
+                                .and_then(|v| v.as_str())
+                                .map(|s| s == vid)
+                                .unwrap_or(false);
+                        let same_fp = t
+                            .get("filePath")
                             .and_then(|v| v.as_str())
-                            .map(|s| s.eq_ignore_ascii_case(&title))
-                            .unwrap_or(false)
+                            .map(|s| !s.is_empty() && s.eq_ignore_ascii_case(&fp_str))
+                            .unwrap_or(false);
+                        same_vid || same_fp
                     }) {
                         tracks[pos] = rec;
                     } else {

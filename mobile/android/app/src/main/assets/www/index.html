@@ -3121,44 +3121,9 @@
     function isSameCanonicalTrack(a, b) {
       if (!a || !b) return false;
       if (a.id && b.id && a.id === b.id) return true;
-      const pa = parseCanonicalTrack(a);
-      const pb = parseCanonicalTrack(b);
-      if (!pa.fullTitle || !pb.fullTitle) return false;
-      if (pa.hasRemix !== pb.hasRemix) return false;
-      if (pa.fullTitle === pb.fullTitle) {
-        if (!pa.artistTokens.size || !pb.artistTokens.size) return true;
-        for (const w of pa.artistTokens) if (w.length >= 3 && pb.artistTokens.has(w)) return true;
-        if (pa.segments.length >= 2) return true;
-      }
-      for (const ca of pa.candidates) {
-        for (const cb of pb.candidates) {
-          if (ca.title === cb.title && ca.title.length >= 2) {
-            const hasA = ca.artistTokens.size > 0;
-            const hasB = cb.artistTokens.size > 0;
-            if (!hasA || !hasB) return true;
-            for (const w of ca.artistTokens) {
-              if (w.length >= 3 && cb.artistTokens.has(w)) return true;
-            }
-          }
-        }
-      }
-      const checkCombined = (single, multi) => {
-        for (const cm of multi.candidates) {
-          if (!cm.title || !cm.artistTokens.size) continue;
-          if (single.fullTitle.includes(cm.title) && single.fullTitle !== cm.title) {
-            const rem = single.fullTitle.replace(cm.title, ' ').match(/[a-z0-9]+/g) || [];
-            if (
-              rem.length > 0 &&
-              rem.some(w => w.length >= 3 && cm.artistTokens.has(w)) &&
-              rem.every(w => w.length <= 2 || cm.artistTokens.has(w))
-            ) {
-              return true;
-            }
-          }
-        }
-        return false;
-      };
-      if (checkCombined(pa, pb) || checkCombined(pb, pa)) return true;
+      const va = String(a.videoId || a.ytId || '').trim();
+      const vb = String(b.videoId || b.ytId || '').trim();
+      if (va && vb && va === vb) return true;
       return false;
     }
 
@@ -4235,7 +4200,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.1.0';
+    const CURRENT_CLIENT_VERSION = '2.1.1';
 
     function initPlaylistsUI() {
       loadPlaylists();
