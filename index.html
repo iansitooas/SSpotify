@@ -14,18 +14,18 @@
       <!-- LEFT RAIL: LINER-STYLE 64PX ICON SIDEBAR -->
       <aside class="sp-sidebar liner-rail">
         <div class="liner-rail-top">
-          <button class="liner-brand-btn nav-btn" data-view="library" id="chipAllSongs" title="Flux">
+          <button class="liner-brand-btn nav-btn active" data-view="home" id="chipAllSongs" title="Inicio — Flux">
             <svg width="24" height="27" viewBox="0 0 32 36" fill="currentColor" aria-label="Flux" class="sspotify-brand-svg">
               <path d="M6 16.5C6 12.6 8.3 9.7 12.2 7.8L27 1.2V5.8C27 9.1 25.1 11.7 21.5 13.4L6 20.6V16.5Z"></path>
               <path d="M6 24.4C6 20.8 8.2 18.2 11.8 16.5L23.5 11.2V15.4C23.5 18.4 21.7 20.8 18.4 22.3L6 28V24.4Z"></path>
               <path d="M6 31.6C6 28.5 7.9 26.3 11 24.9L16.2 22.5V26.2C16.2 29.1 14.5 31.2 11.5 32.6L6 35V31.6Z"></path>
             </svg>
-            <span class="hidden" id="appVersionBadge">v2.2.6</span>
+            <span class="hidden" id="appVersionBadge">v2.3.0</span>
             <span class="hidden" id="totalTracksBadge">0</span>
           </button>
 
           <nav class="liner-rail-nav">
-            <button class="liner-rail-btn nav-btn active" id="btnHomeCircle" data-view="library" title="Biblioteca">
+            <button class="liner-rail-btn nav-btn active" id="btnHomeCircle" data-view="home" title="Inicio">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 10.5 12 3l9 7.5"></path>
                 <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path>
@@ -211,8 +211,42 @@
           </div>
         </div>
 
+        <!-- VIEW 0: HOME / INICIO (ESTILO SPOTIFY + FLUX) -->
+        <section id="viewHome" class="view-section active flux-home-view">
+          <div class="flux-home-ambient">
+            <div class="flux-home-chips" id="homeFilterChips">
+              <button type="button" class="flux-home-chip active" data-home-filter="all">Todo</button>
+              <button type="button" class="flux-home-chip" data-home-filter="music">Música</button>
+              <button type="button" class="flux-home-chip" data-home-filter="playlists">Playlists</button>
+              <button type="button" class="flux-home-chip" data-home-filter="radios">Estaciones</button>
+            </div>
+
+            <!-- 4x2 QUICK ACCESS GRID -->
+            <div class="flux-home-quick-grid" id="homeQuickGrid"></div>
+          </div>
+
+          <!-- SECTION 1: VOLVER A ESCUCHAR -->
+          <div class="flux-home-section" id="homeSectionRecent">
+            <div class="flux-home-sec-head">
+              <h2>Volver a escuchar</h2>
+              <button type="button" class="flux-home-show-all" id="btnHomeRecentAll">Mostrar todo</button>
+            </div>
+            <div class="flux-home-cards-row" id="homeRecentRow"></div>
+          </div>
+
+          <!-- SECTION 2: ESTACIONES RECOMENDADAS (RADIO CARDS) -->
+          <div class="flux-home-section" id="homeSectionRadios">
+            <div class="flux-home-sec-eyebrow">Música sin interrupciones basada en tus canciones y tus artistas favoritos.</div>
+            <div class="flux-home-sec-head">
+              <h2>Estaciones recomendadas</h2>
+              <button type="button" class="flux-home-show-all" id="btnHomeRadiosAll">Mostrar todo</button>
+            </div>
+            <div class="flux-home-radios-row" id="homeRadiosRow"></div>
+          </div>
+        </section>
+
         <!-- VIEW 1: LIBRARY / PLAYLIST VIEW -->
-        <section id="viewLibrary" class="view-section active">
+        <section id="viewLibrary" class="view-section">
           <div class="sp-hero" id="libraryHero">
             <div class="sp-hero-cover" id="heroCoverBox" title="Haz clic para cambiar la foto de portada de esta playlist">
               <img id="heroPlaylistImg" class="sp-hero-img hidden" alt="" />

@@ -212,9 +212,13 @@ function switchView(viewName) {
   const btnLyrics = document.getElementById('btnLyricsToggle');
 
   if (viewName === 'lyrics') {
-    lastNonLyricsView = document.getElementById('viewDownloader')?.classList.contains('active')
-      ? 'downloader'
-      : lastNonLyricsView;
+    if (document.getElementById('viewDownloader')?.classList.contains('active')) {
+      lastNonLyricsView = 'downloader';
+    } else if (document.getElementById('viewHome')?.classList.contains('active')) {
+      lastNonLyricsView = 'home';
+    } else if (document.getElementById('viewLibrary')?.classList.contains('active')) {
+      lastNonLyricsView = 'library';
+    }
     document.getElementById('viewLyrics')?.classList.add('active');
     btnLyrics?.classList.add('active');
     stopVisualizerLoop();
@@ -226,16 +230,22 @@ function switchView(viewName) {
   }
 
   btnLyrics?.classList.remove('active');
-  lastNonLyricsView = viewName === 'downloader' ? 'downloader' : 'library';
+  if (viewName === 'downloader' || viewName === 'home' || viewName === 'library') {
+    lastNonLyricsView = viewName;
+  }
 
   if (viewName === 'downloader') {
     document.getElementById('viewDownloader').classList.add('active');
     document.getElementById('quickGoDownloadBtn')?.classList.add('active');
     stopVisualizerLoop();
-  } else {
-    document.getElementById('viewLibrary').classList.add('active');
+  } else if (viewName === 'home') {
+    document.getElementById('viewHome')?.classList.add('active');
     document.getElementById('btnHomeCircle')?.classList.add('active');
     document.getElementById('chipAllSongs')?.classList.add('active');
+    stopVisualizerLoop();
+    if (typeof renderHomeView === 'function') renderHomeView();
+  } else {
+    document.getElementById('viewLibrary').classList.add('active');
     if (!audio.paused) startVisualizerLoop();
   }
 }
@@ -1142,6 +1152,9 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
 
   npTitle.textContent = track.title;
   npArtist.textContent = track.artist;
+  if (typeof recordFluxRecentTrack === 'function') {
+    recordFluxRecentTrack(track);
+  }
   const coverSrc = track.coverPath
     ? (/^https?:\/\//i.test(track.coverPath) ? track.coverPath : toFileUrl(track.coverPath))
     : track.thumbnailUrl || track.thumbnail || '';
@@ -3360,10 +3373,366 @@ modalMobile?.addEventListener('click', (e) => {
   }
 });
 
+// ==================== FLUX HOME VIEW (INICIO ESTILO SPOTIFY + LINER) ====================
+const FLUX_RECENT_KEY = 'flux_recent_history_v1';
+let activeHomeFilter = 'all';
+
+const RADIO_PALETTES = [
+  'linear-gradient(155deg, #ffb085 0%, #ff8c5a 100%)',
+  'linear-gradient(155deg, #fef08a 0%, #facc15 100%)',
+  'linear-gradient(155deg, #e9d5ff 0%, #c084fc 100%)',
+  'linear-gradient(155deg, #c7d2fe 0%, #818cf8 100%)',
+  'linear-gradient(155deg, #a7f3d0 0%, #34d399 100%)',
+  'linear-gradient(155deg, #fde68a 0%, #eab308 100%)'
+];
+
+const FLUX_MINI_SVG =
+  '<svg width="13" height="15" viewBox="0 0 32 36" fill="currentColor"><path d="M6 16.5C6 12.6 8.3 9.7 12.2 7.8L27 1.2V5.8C27 9.1 25.1 11.7 21.5 13.4L6 20.6V16.5Z"/><path d="M6 24.4C6 20.8 8.2 18.2 11.8 16.5L23.5 11.2V15.4C23.5 18.4 21.7 20.8 18.4 22.3L6 28V24.4Z"/><path d="M6 31.6C6 28.5 7.9 26.3 11 24.9L16.2 22.5V26.2C16.2 29.1 14.5 31.2 11.5 32.6L6 35V31.6Z"/></svg>';
+
+const PLAY_ICON_SVG =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+
+function getFluxRecentTracks() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(FLUX_RECENT_KEY) || '[]');
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordFluxRecentTrack(track) {
+  if (!track || !track.title) return;
+  try {
+    const vid = extractItemVideoId(track);
+    const key = vid || track.id || `${track.artist}-${track.title}`;
+    const entry = {
+      id: track.id || (vid ? `stm_${vid}` : `rec_${Date.now()}`),
+      videoId: vid,
+      title: track.title,
+      artist: track.artist || 'Flux',
+      duration: track.duration || 0,
+      filePath: track.filePath || '',
+      coverPath: track.coverPath || '',
+      thumbnailUrl: track.thumbnailUrl || track.thumbnail || (vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : ''),
+      sourceUrl: track.sourceUrl || track.url || (vid ? `https://www.youtube.com/watch?v=${vid}` : ''),
+      playedAt: Date.now()
+    };
+    const prev = getFluxRecentTracks().filter((x) => {
+      const xKey = extractItemVideoId(x) || x.id || `${x.artist}-${x.title}`;
+      return xKey !== key;
+    });
+    prev.unshift(entry);
+    localStorage.setItem(FLUX_RECENT_KEY, JSON.stringify(prev.slice(0, 24)));
+    if (document.getElementById('viewHome')?.classList.contains('active')) {
+      renderHomeView();
+    }
+  } catch {}
+}
+
+function getTrackCoverSrcForHome(t) {
+  if (!t) return '';
+  if (t.coverPath) return /^https?:\/\//i.test(t.coverPath) ? t.coverPath : toFileUrl(t.coverPath);
+  if (t.thumbnailUrl) return t.thumbnailUrl;
+  if (t.thumbnail) return t.thumbnail;
+  const vid = extractItemVideoId(t);
+  return vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '';
+}
+
+function getPlaylistCoversForHome(pl) {
+  if (pl.coverPath) {
+    return [/^https?:\/\//i.test(pl.coverPath) ? pl.coverPath : toFileUrl(pl.coverPath)];
+  }
+  const map = new Map((library.tracks || []).map((t) => [t.id, t]));
+  const covers = [];
+  for (const tid of pl.trackIds || []) {
+    const tr = map.get(tid);
+    const c = getTrackCoverSrcForHome(tr);
+    if (c && !covers.includes(c)) covers.push(c);
+    if (covers.length >= 4) break;
+  }
+  return covers;
+}
+
+function buildCoverHtml(covers, isQuick) {
+  if (covers.length >= 4) {
+    const cls = isQuick ? 'flux-quick-collage' : 'flux-media-collage';
+    return `<div class="${cls}">${covers.slice(0, 4).map((c) => `<img src="${c}" loading="lazy" decoding="async" alt="" />`).join('')}</div>`;
+  }
+  if (covers.length >= 1) {
+    return `<img src="${covers[0]}" loading="lazy" decoding="async" alt="" />`;
+  }
+  return `<span>♫</span>`;
+}
+
+function openPlaylistFromHome(playlistId, autoPlay = false) {
+  currentFilterPlaylistId = playlistId;
+  renderAll();
+  switchView('library');
+  if (autoPlay) {
+    const list = getVisibleTracks();
+    if (list.length) startPlaybackFromList(list, 0);
+  }
+}
+
+async function startRadioStationFromHome(artistName) {
+  if (!artistName) return;
+  showToast(`📻 Iniciando Radio de ${artistName}...`);
+  try {
+    if (window.soundVault?.getArtistTracks) {
+      const res = await window.soundVault.getArtistTracks({ name: artistName, browseId: '' });
+      if (res?.ok && res?.data?.items?.length) {
+        const list = res.data.items.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+        startPlaybackFromList(list, 0);
+        showToast(`📻 Radio de ${artistName} (${list.length} canciones)`);
+        return;
+      }
+    }
+    const res = await window.soundVault.analyzeSource(artistName);
+    if (res?.ok && res?.data?.items?.length) {
+      const list = res.data.items.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+      startPlaybackFromList(list, 0);
+    }
+  } catch {
+    showToast(`No se pudo iniciar la radio de ${artistName}`);
+  }
+}
+
+function renderHomeView() {
+  const quickGrid = document.getElementById('homeQuickGrid');
+  const recentRow = document.getElementById('homeRecentRow');
+  const radiosRow = document.getElementById('homeRadiosRow');
+  const secRecent = document.getElementById('homeSectionRecent');
+  const secRadios = document.getElementById('homeSectionRadios');
+  if (!quickGrid || !recentRow || !radiosRow) return;
+
+  const playlists = library.playlists || [];
+  const recentTracks = getFluxRecentTracks();
+  const libTracks = library.tracks || [];
+  const userName = library.profile?.username || 'ti';
+
+  // 1. 4x2 Quick Grid (playlists + canciones recientes)
+  const quickEntries = [];
+  if (activeHomeFilter === 'all' || activeHomeFilter === 'playlists') {
+    playlists.forEach((pl) => {
+      quickEntries.push({
+        type: 'playlist',
+        id: pl.id,
+        title: pl.name,
+        covers: getPlaylistCoversForHome(pl)
+      });
+    });
+  }
+  if (activeHomeFilter === 'all' || activeHomeFilter === 'music') {
+    const pool = recentTracks.length ? recentTracks : libTracks;
+    for (const tr of pool) {
+      if (quickEntries.length >= 8) break;
+      quickEntries.push({
+        type: 'track',
+        track: tr,
+        title: tr.title,
+        covers: getTrackCoverSrcForHome(tr) ? [getTrackCoverSrcForHome(tr)] : []
+      });
+    }
+  }
+  if (!quickEntries.length && activeHomeFilter !== 'radios') {
+    ['Top Hits Global', 'Reggaeton Mix', 'Chill Vibes', 'Trap Argentino'].forEach((q) => {
+      quickEntries.push({ type: 'radio', artist: q, title: q, covers: [] });
+    });
+  }
+
+  quickGrid.innerHTML = '';
+  quickEntries.slice(0, 8).forEach((entry) => {
+    const card = document.createElement('div');
+    card.className = 'flux-quick-card';
+    card.innerHTML = `
+      <div class="flux-quick-cover">${buildCoverHtml(entry.covers, true)}</div>
+      <div class="flux-quick-title" title="${entry.title}">${entry.title}</div>
+      <button type="button" class="flux-quick-play" title="Reproducir">${PLAY_ICON_SVG}</button>
+    `;
+    const playBtn = card.querySelector('.flux-quick-play');
+    if (entry.type === 'playlist') {
+      card.onclick = () => openPlaylistFromHome(entry.id, false);
+      playBtn.onclick = (e) => {
+        e.stopPropagation();
+        openPlaylistFromHome(entry.id, true);
+      };
+    } else if (entry.type === 'track') {
+      const playIt = () => startPlaybackWithRecommendations(entry.track, entry.track);
+      card.onclick = playIt;
+      playBtn.onclick = (e) => {
+        e.stopPropagation();
+        playIt();
+      };
+    } else {
+      const playRad = () => startRadioStationFromHome(entry.artist);
+      card.onclick = playRad;
+      playBtn.onclick = (e) => {
+        e.stopPropagation();
+        playRad();
+      };
+    }
+    quickGrid.appendChild(card);
+  });
+
+  // 2. Volver a escuchar
+  if (secRecent) {
+    secRecent.classList.toggle('hidden', activeHomeFilter === 'radios');
+  }
+  recentRow.innerHTML = '';
+  const recentCards = [];
+  if (activeHomeFilter === 'all' || activeHomeFilter === 'playlists') {
+    playlists.slice(0, 4).forEach((pl) => {
+      recentCards.push({
+        type: 'playlist',
+        id: pl.id,
+        title: pl.name,
+        sub: `De ${userName} • ${(pl.trackIds || []).length} canciones`,
+        covers: getPlaylistCoversForHome(pl)
+      });
+    });
+  }
+  if (activeHomeFilter === 'all' || activeHomeFilter === 'music') {
+    const srcPool = recentTracks.length ? recentTracks : libTracks;
+    srcPool.slice(0, 8).forEach((tr) => {
+      recentCards.push({
+        type: 'track',
+        track: tr,
+        title: tr.title,
+        sub: tr.artist || 'Flux',
+        covers: getTrackCoverSrcForHome(tr) ? [getTrackCoverSrcForHome(tr)] : []
+      });
+    });
+  }
+
+  recentCards.slice(0, 6).forEach((item) => {
+    const card = document.createElement('div');
+    card.className = 'flux-media-card';
+    card.innerHTML = `
+      <div class="flux-media-cover-wrap">
+        ${buildCoverHtml(item.covers, false)}
+        <button type="button" class="flux-media-fab" title="Reproducir">${PLAY_ICON_SVG}</button>
+      </div>
+      <div class="flux-media-title" title="${item.title}">${item.title}</div>
+      <div class="flux-media-sub" title="${item.sub}">${item.sub}</div>
+    `;
+    const fab = card.querySelector('.flux-media-fab');
+    if (item.type === 'playlist') {
+      card.onclick = () => openPlaylistFromHome(item.id, false);
+      fab.onclick = (e) => {
+        e.stopPropagation();
+        openPlaylistFromHome(item.id, true);
+      };
+    } else {
+      const go = () => startPlaybackWithRecommendations(item.track, item.track);
+      card.onclick = go;
+      fab.onclick = (e) => {
+        e.stopPropagation();
+        go();
+      };
+    }
+    recentRow.appendChild(card);
+  });
+
+  // 3. Estaciones recomendadas (Radio cards basadas en tus artistas favoritos)
+  if (secRadios) {
+    secRadios.classList.toggle('hidden', activeHomeFilter === 'playlists');
+  }
+  radiosRow.innerHTML = '';
+
+  const artistMap = new Map();
+  const allTracks = [...recentTracks, ...libTracks];
+  for (const tr of allTracks) {
+    const rawArtist = String(tr.artist || '').split(/,|•|ft\.|feat\./i)[0].trim();
+    if (!rawArtist || rawArtist.length < 2 || /^(youtube|flux|sspotify|artista|desconocido)$/i.test(rawArtist)) {
+      continue;
+    }
+    const key = rawArtist.toLowerCase();
+    if (!artistMap.has(key)) {
+      artistMap.set(key, {
+        name: rawArtist,
+        cover: getTrackCoverSrcForHome(tr),
+        desc: `Con ${rawArtist} y artistas similares`
+      });
+    }
+    if (artistMap.size >= 6) break;
+  }
+
+  const fallbackArtists = [
+    { name: 'Bad Bunny', cover: '', desc: 'Con Feid, Rauw Alejandro, Mora y más' },
+    { name: 'Duki', cover: '', desc: 'Con YSY A, Neo Pistea, Emilia y más' },
+    { name: 'Anuel AA', cover: '', desc: 'Con Ozuna, Myke Towers, Arcángel y más' },
+    { name: 'The Weeknd', cover: '', desc: 'Con Travis Scott, SZA, Dua Lipa y más' },
+    { name: 'Emilia', cover: '', desc: 'Con Tini, María Becerra, Nicki Nicole y más' },
+    { name: 'Feid', cover: '', desc: 'Con Karol G, Quevedo, Mora y más' }
+  ];
+  for (const fb of fallbackArtists) {
+    if (artistMap.size >= 6) break;
+    if (!artistMap.has(fb.name.toLowerCase())) {
+      artistMap.set(fb.name.toLowerCase(), fb);
+    }
+  }
+
+  const radioList = Array.from(artistMap.values()).slice(0, 6);
+  const allCovers = allTracks.map(getTrackCoverSrcForHome).filter(Boolean);
+
+  radioList.forEach((rad, i) => {
+    const bg = RADIO_PALETTES[i % RADIO_PALETTES.length];
+    const sideL = allCovers[(i * 2 + 1) % Math.max(1, allCovers.length)] || rad.cover || '';
+    const sideR = allCovers[(i * 2 + 2) % Math.max(1, allCovers.length)] || rad.cover || '';
+    const card = document.createElement('div');
+    card.className = 'flux-radio-card';
+    card.innerHTML = `
+      <div class="flux-radio-art" style="background: ${bg};">
+        <div class="flux-radio-top">
+          ${FLUX_MINI_SVG}
+          <span class="flux-radio-badge">RADIO</span>
+        </div>
+        <div class="flux-radio-circles">
+          ${sideL ? `<img class="flux-radio-side left" src="${sideL}" loading="lazy" decoding="async" alt="" />` : ''}
+          ${
+            rad.cover
+              ? `<img class="flux-radio-center" src="${rad.cover}" loading="lazy" decoding="async" alt="" />`
+              : `<div class="flux-radio-center">${rad.name.charAt(0).toUpperCase()}</div>`
+          }
+          ${sideR ? `<img class="flux-radio-side right" src="${sideR}" loading="lazy" decoding="async" alt="" />` : ''}
+        </div>
+        <div class="flux-radio-name" title="${rad.name}">${rad.name}</div>
+        <button type="button" class="flux-media-fab" title="Escuchar Radio">${PLAY_ICON_SVG}</button>
+      </div>
+      <div class="flux-radio-desc">${rad.desc}</div>
+    `;
+    card.onclick = () => startRadioStationFromHome(rad.name);
+    radiosRow.appendChild(card);
+  });
+}
+
+document.getElementById('homeFilterChips')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.flux-home-chip');
+  if (!btn) return;
+  activeHomeFilter = btn.getAttribute('data-home-filter') || 'all';
+  document.querySelectorAll('.flux-home-chip').forEach((b) => {
+    b.classList.toggle('active', b === btn);
+  });
+  renderHomeView();
+});
+
+document.getElementById('btnHomeRecentAll')?.addEventListener('click', () => {
+  currentFilterPlaylistId = null;
+  renderAll();
+  switchView('library');
+});
+
+document.getElementById('btnHomeRadiosAll')?.addEventListener('click', () => {
+  switchView('downloader');
+  downloadInput?.focus();
+});
+
 // Inicializar tema, biblioteca y buscador de actualizaciones al arrancar
 (async function init() {
   initSavedTheme();
   library = await window.soundVault.getLibrary();
   renderAll();
+  switchView('home');
   loadUpdaterMetadata(true);
 })();
