@@ -149,11 +149,11 @@ function applySurfaceTheme(surfaceMode, save = true) {
 
   // Sincronizar el color de la barra de título nativa de Windows (— □ ✕) con el tema
   const surfaceOverlayMap = {
-    default: '#0a0a0a',
-    oled: '#000000',
-    midnight: '#090d16'
+    default: '#00000000',
+    oled: '#00000000',
+    midnight: '#060911'
   };
-  const overlayColor = surfaceOverlayMap[surfaceMode] || '#0a0a0a';
+  const overlayColor = surfaceOverlayMap[surfaceMode] || '#00000000';
   window.soundVault?.setTitleBarOverlay?.({
     color: overlayColor,
     symbolColor: '#a8a8b3'

@@ -1571,9 +1571,9 @@ function createWindow() {
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0a0a0a',
+      color: '#00000000',
       symbolColor: '#a8a8b3',
-      height: 54
+      height: 32
     },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2241,9 +2241,9 @@ ipcMain.handle('window:setTitleBarOverlay', async (_event, { color, symbolColor 
   if (mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setTitleBarOverlay === 'function') {
     try {
       mainWindow.setTitleBarOverlay({
-        color: color || '#0e0e11',
-        symbolColor: symbolColor || '#ffffff',
-        height: 60
+        color: color || '#00000000',
+        symbolColor: symbolColor || '#a8a8b3',
+        height: 32
       });
     } catch {}
   }

@@ -3298,8 +3298,20 @@ body {
 
 .liner-shell {
   background: var(--sp-black) !important;
-  padding: 6px 8px 8px 4px;
+  padding: 32px 8px 8px 4px;
   gap: 6px;
+  position: relative;
+}
+
+.liner-shell::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 140px;
+  height: 32px;
+  -webkit-app-region: drag;
+  z-index: 60;
 }
 
 .liner-workspace {
@@ -3544,10 +3556,10 @@ body {
 
 .liner-topbar {
   height: 54px !important;
-  padding: 0 144px 0 16px !important;
+  padding: 0 16px !important;
   background: transparent !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.04) !important;
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
 }
 
 .liner-search-wrap {
