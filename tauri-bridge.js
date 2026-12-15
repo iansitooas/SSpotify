@@ -107,17 +107,17 @@
     updatePresence: (data) => invoke('presence_update', { data: data || {} })
   };
 
-  // Barra superior minimalista con arrastre y botones nativos estilo Liner para Tauri frameless
+  // Barra superior minimalista con arrastre y controles SVG nítidos estilo Windows 11 / Liner
   document.addEventListener('DOMContentLoaded', () => {
     const bar = document.createElement('div');
     bar.id = 'tauriTitlebarStrip';
     bar.style.cssText =
-      'position:fixed;top:0;left:0;right:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 14px;z-index:9999;user-select:none;background:transparent;';
+      'position:fixed;top:0;left:0;right:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 4px 0 14px;z-index:9999;user-select:none;background:transparent;';
 
     const dragZone = document.createElement('div');
     dragZone.style.cssText = 'flex:1;height:100%;display:flex;align-items:center;gap:8px;cursor:default;';
     dragZone.innerHTML =
-      '<span style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.38);letter-spacing:0.06em;">SSPOTIFY</span>';
+      '<span style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.34);letter-spacing:0.08em;">SSPOTIFY</span>';
     dragZone.addEventListener('mousedown', (e) => {
       if (e.buttons === 1) {
         if (e.detail === 2) getWin()?.toggleMaximize?.();
@@ -125,30 +125,67 @@
       }
     });
 
+    const ICON_MIN =
+      '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><line x1="1.2" y1="5.2" x2="8.8" y2="5.2"/></svg>';
+    const ICON_MAX =
+      '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15"><rect x="1.5" y="1.5" width="7" height="7" rx="1.2"/></svg>';
+    const ICON_RESTORE =
+      '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15"><rect x="1.5" y="3" width="5.5" height="5.5" rx="1"/><path d="M3.2 3V2.2A1 1 0 0 1 4.2 1.2H7.8A1 1 0 0 1 8.8 2.2V5.8A1 1 0 0 1 7.8 6.8H7"/></svg>';
+    const ICON_CLOSE =
+      '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><line x1="1.8" y1="1.8" x2="8.2" y2="8.2"/><line x1="8.2" y1="1.8" x2="1.8" y2="8.2"/></svg>';
+
     const controls = document.createElement('div');
-    controls.style.cssText = 'display:flex;align-items:center;gap:2px;';
-    const mkBtn = (label, title, hoverBg, onClick) => {
+    controls.style.cssText = 'display:flex;align-items:center;gap:2px;height:100%;';
+    const mkBtn = (svgHtml, title, hoverBg, activeBg, onClick) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.title = title;
-      b.textContent = label;
+      b.setAttribute('aria-label', title);
+      b.innerHTML = svgHtml;
       b.style.cssText =
-        'width:36px;height:26px;border:none;border-radius:7px;background:transparent;color:#a8a8b3;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background 0.12s,color 0.12s;';
+        'width:40px;height:26px;border:none;border-radius:7px;background:transparent;color:rgba(255,255,255,0.62);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:background 0.12s ease,color 0.12s ease;';
       b.onmouseenter = () => {
         b.style.background = hoverBg;
         b.style.color = '#ffffff';
       };
       b.onmouseleave = () => {
         b.style.background = 'transparent';
-        b.style.color = '#a8a8b3';
+        b.style.color = 'rgba(255,255,255,0.62)';
+      };
+      b.onmousedown = () => {
+        b.style.background = activeBg;
+      };
+      b.onmouseup = () => {
+        b.style.background = hoverBg;
       };
       b.onclick = onClick;
       return b;
     };
 
-    controls.appendChild(mkBtn('─', 'Minimizar', 'rgba(255,255,255,0.08)', () => getWin()?.minimize?.()));
-    controls.appendChild(mkBtn('□', 'Maximizar', 'rgba(255,255,255,0.08)', () => getWin()?.toggleMaximize?.()));
-    controls.appendChild(mkBtn('✕', 'Cerrar', 'rgba(239,68,68,0.85)', () => getWin()?.close?.()));
+    const btnMin = mkBtn(ICON_MIN, 'Minimizar', 'rgba(255,255,255,0.09)', 'rgba(255,255,255,0.14)', () =>
+      getWin()?.minimize?.()
+    );
+    const btnMax = mkBtn(ICON_MAX, 'Maximizar', 'rgba(255,255,255,0.09)', 'rgba(255,255,255,0.14)', async () => {
+      await getWin()?.toggleMaximize?.();
+      syncMaxIcon();
+    });
+    const btnClose = mkBtn(ICON_CLOSE, 'Cerrar', '#e81123', '#c50f1f', () => getWin()?.close?.());
+
+    const syncMaxIcon = async () => {
+      try {
+        const maxed = await getWin()?.isMaximized?.();
+        btnMax.innerHTML = maxed ? ICON_RESTORE : ICON_MAX;
+        btnMax.title = maxed ? 'Restaurar' : 'Maximizar';
+      } catch {}
+    };
+    window.addEventListener('resize', () => {
+      syncMaxIcon();
+    });
+    syncMaxIcon();
+
+    controls.appendChild(btnMin);
+    controls.appendChild(btnMax);
+    controls.appendChild(btnClose);
 
     bar.appendChild(dragZone);
     bar.appendChild(controls);
