@@ -470,6 +470,16 @@ pub async fn search_yt_music_innertube(
     items
 }
 
+fn spotify_base62_to_hex(b62: &str) -> Option<String> {
+    const ALPHABET: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    let mut n: u128 = 0;
+    for b in b62.bytes() {
+        let pos = ALPHABET.iter().position(|&c| c == b)? as u128;
+        n = n.checked_mul(62)?.checked_add(pos)?;
+    }
+    Some(format!("{:032x}", n))
+}
+
 pub async fn analyze_spotify_url(
     client: &reqwest::Client,
     raw_url: &str,
@@ -576,6 +586,114 @@ pub async fn analyze_spotify_url(
         }
     }
 
+    if kind == "playlist" && items.len() >= 95 {
+        if let Some(tok) = data
+            .pointer("/props/pageProps/state/settings/session/accessToken")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            let sp_url = format!(
+                "https://spclient.wg.spotify.com/playlist/v2/playlist/{}?decorate=revision,length,attributes",
+                id
+            );
+            if let Ok(sp_resp) = client
+                .get(&sp_url)
+                .header("Authorization", format!("Bearer {}", tok))
+                .header("Accept", "application/json")
+                .timeout(std::time::Duration::from_secs(10))
+                .send()
+                .await
+            {
+                if sp_resp.status().is_success() {
+                    if let Ok(sp_json) = sp_resp.json::<Value>().await {
+                        if let Some(sp_items) = sp_json
+                            .pointer("/contents/items")
+                            .and_then(|v| v.as_array())
+                        {
+                            let already = items.len();
+                            if sp_items.len() > already {
+                                let remaining: Vec<(usize, String)> = sp_items
+                                    .iter()
+                                    .skip(already)
+                                    .take(900)
+                                    .enumerate()
+                                    .filter_map(|(i, it)| {
+                                        let uri = it.get("uri").and_then(|v| v.as_str())?;
+                                        let b62 = uri.strip_prefix("spotify:track:")?;
+                                        let hex = spotify_base62_to_hex(b62)?;
+                                        Some((i, hex))
+                                    })
+                                    .collect();
+
+                                let tok_owned = tok.to_string();
+                                let cover_owned = cover.clone();
+                                let mut fetched: Vec<(usize, Value)> = futures_util::stream::iter(remaining)
+                                    .map(|(ord, hex)| {
+                                        let c = client.clone();
+                                        let t = tok_owned.clone();
+                                        let cov = cover_owned.clone();
+                                        async move {
+                                            let murl = format!(
+                                                "https://spclient.wg.spotify.com/metadata/4/track/{}",
+                                                hex
+                                            );
+                                            let r = c
+                                                .get(&murl)
+                                                .header("Authorization", format!("Bearer {}", t))
+                                                .header("Accept", "application/json")
+                                                .timeout(std::time::Duration::from_secs(8))
+                                                .send()
+                                                .await
+                                                .ok()?;
+                                            if !r.status().is_success() {
+                                                return None;
+                                            }
+                                            let mj: Value = r.json().await.ok()?;
+                                            let title = mj.get("name").and_then(|v| v.as_str())?.trim().to_string();
+                                            if title.is_empty() {
+                                                return None;
+                                            }
+                                            let artist = mj
+                                                .get("artist")
+                                                .and_then(|v| v.as_array())
+                                                .map(|arr| {
+                                                    arr.iter()
+                                                        .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
+                                                        .collect::<Vec<_>>()
+                                                        .join(", ")
+                                                })
+                                                .filter(|s| !s.is_empty())
+                                                .unwrap_or_else(|| "Spotify".to_string());
+                                            let dur_ms = mj.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+                                            Some((
+                                                ord,
+                                                json!({
+                                                    "title": title,
+                                                    "artist": artist,
+                                                    "duration": dur_ms / 1000,
+                                                    "thumbnail": cov,
+                                                    "searchQuery": format!("{} - {} audio", artist, title)
+                                                }),
+                                            ))
+                                        }
+                                    })
+                                    .buffer_unordered(16)
+                                    .filter_map(|x| async move { x })
+                                    .collect()
+                                    .await;
+
+                                fetched.sort_by_key(|(ord, _)| *ord);
+                                for (_, item_val) in fetched {
+                                    items.push(item_val);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if items.is_empty() {
         return None;
     }
@@ -640,7 +758,7 @@ pub async fn analyze_youtube_playlist_url(
                         seen: &mut HashSet<String>,
                         items: &mut Vec<Value>,
                     ) {
-                        if items.len() >= 150 {
+                        if items.len() >= 1000 {
                             return;
                         }
                         if let Some(obj) = node.as_object() {
@@ -705,6 +823,78 @@ pub async fn analyze_youtube_playlist_url(
                         }
                     }
                     walk_pl(&data, &mut seen, &mut items);
+
+                    // Seguir tokens de continuación para playlists de YouTube con más de 100 canciones
+                    fn find_continuation(node: &Value) -> Option<String> {
+                        if let Some(obj) = node.as_object() {
+                            if let Some(c) = node
+                                .pointer("/nextContinuationData/continuation")
+                                .and_then(|v| v.as_str())
+                            {
+                                if !c.is_empty() {
+                                    return Some(c.to_string());
+                                }
+                            }
+                            for v in obj.values() {
+                                if let Some(found) = find_continuation(v) {
+                                    return Some(found);
+                                }
+                            }
+                        } else if let Some(arr) = node.as_array() {
+                            for v in arr {
+                                if let Some(found) = find_continuation(v) {
+                                    return Some(found);
+                                }
+                            }
+                        }
+                        None
+                    }
+
+                    let mut next_cont = find_continuation(&data);
+                    let mut pages = 0usize;
+                    while let Some(ctok) = next_cont {
+                        if pages >= 10 || items.len() >= 1000 {
+                            break;
+                        }
+                        pages += 1;
+                        let cbody = json!({
+                            "context": {
+                                "client": {
+                                    "clientName": "WEB_REMIX",
+                                    "clientVersion": "1.20241120.01.00",
+                                    "hl": "es",
+                                    "gl": "AR"
+                                }
+                            }
+                        });
+                        let curl = format!(
+                            "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false&continuation={}&type=next",
+                            urlencoding::encode(&ctok)
+                        );
+                        let cresp = client
+                            .post(&curl)
+                            .header("User-Agent", CHROME_UA)
+                            .header("Origin", "https://music.youtube.com")
+                            .timeout(std::time::Duration::from_secs(8))
+                            .json(&cbody)
+                            .send()
+                            .await;
+                        if let Ok(r) = cresp {
+                            if r.status().is_success() {
+                                if let Ok(cdata) = r.json::<Value>().await {
+                                    let prev_len = items.len();
+                                    walk_pl(&cdata, &mut seen, &mut items);
+                                    if items.len() == prev_len {
+                                        break;
+                                    }
+                                    next_cont = find_continuation(&cdata);
+                                    continue;
+                                }
+                            }
+                        }
+                        break;
+                    }
+
                     if !items.is_empty() {
                         return Some((title, items));
                     }
@@ -736,7 +926,7 @@ pub async fn analyze_youtube_playlist_url(
             .to_string();
         let mut items = Vec::new();
         if let Some(entries) = data.get("entries").and_then(|v| v.as_array()) {
-            for e in entries.iter().take(150) {
+            for e in entries.iter().take(1000) {
                 let vid = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let t = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
                 if vid.is_empty() || t.is_empty() || t == "[Deleted video]" || t == "[Private video]" {
