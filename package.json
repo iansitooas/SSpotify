@@ -5,6 +5,9 @@
   "author": "SSpotify",
   "main": "main.js",
   "scripts": {
+    "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1",
+    "deps": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -DepsOnly",
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -Build",
     "start": "src-tauri\\target\\release\\sspotify.exe",
     "start:electron": "electron ."
   },

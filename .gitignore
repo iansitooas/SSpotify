@@ -15,5 +15,6 @@ log.txt
 dist-apk/
 
 src-tauri/target/
+src-tauri/gen/
 tauri-dist/
 dist-win/
