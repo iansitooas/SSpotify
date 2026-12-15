@@ -70,7 +70,7 @@
     getUpdaterInfo: () => invoke('updater_get_info'),
     saveUpdaterConfig: () => Promise.resolve({ ok: true }),
     checkForUpdates: () => invoke('updater_check'),
-    applyUpdate: () => Promise.resolve({ ok: false }),
+    applyUpdate: () => invoke('updater_apply'),
     restartApp: () => Promise.resolve({ ok: true }),
     pushUpdateToGithub: () => Promise.resolve({ ok: false }),
     openDownloadsFolder: () => invoke('folder_open_downloads'),

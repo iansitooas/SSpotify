@@ -4048,3 +4048,10 @@ body {
   background: var(--sp-accent);
   border-color: var(--sp-accent);
 }
+
+/* Bajo consumo de RAM/GPU en listas largas dentro de WebView2 */
+.sp-track-row,
+.search-result-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 56px;
+}

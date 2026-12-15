@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.0.0";
+const APP_VERSION: &str = "2.0.1";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -578,6 +578,12 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
     }
 
     let items = search_yt_music_innertube(&ctx.proxy.http, trimmed, 15).await;
+    // Pre-resolver en segundo plano los 2 primeros resultados para reproducción instantánea (0ms)
+    for item in items.iter().take(2) {
+        if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
+            ctx.proxy.prefetch_stream_url(vid.to_string());
+        }
+    }
     Ok(json!({
         "ok": true,
         "data": {
@@ -1169,18 +1175,91 @@ fn folder_import_local_mp3s(ctx: State<Arc<AppCtx>>) -> Value {
     lib
 }
 
+fn parse_semver_tuple(v: &str) -> (u32, u32, u32) {
+    let clean = v.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
 #[tauri::command]
 fn updater_get_info() -> Value {
     json!({
         "localVersion": APP_VERSION,
-        "githubRepo": "iansitooas/SSpotify-App",
+        "githubRepo": "iansitooas/SSpotify",
         "githubBranch": "main"
     })
 }
 
 #[tauri::command]
-fn updater_check() -> Value {
-    json!({ "ok": true, "hasUpdate": false, "localVersion": APP_VERSION, "remoteVersion": APP_VERSION })
+async fn updater_check(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
+    let resp = ctx
+        .proxy
+        .http
+        .get("https://api.github.com/repos/iansitooas/SSpotify/releases/latest")
+        .header("User-Agent", "SSpotify-Updater")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await;
+
+    let Ok(r) = resp else {
+        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "Sin conexión a GitHub" }));
+    };
+    if !r.status().is_success() {
+        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "No se pudo consultar GitHub Releases" }));
+    }
+    let data: Value = r.json().await.unwrap_or_else(|_| json!({}));
+    let tag = data
+        .get("tag_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(APP_VERSION)
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    let has_update = parse_semver_tuple(&tag) > parse_semver_tuple(APP_VERSION);
+    Ok(json!({
+        "ok": true,
+        "hasUpdate": has_update,
+        "localVersion": APP_VERSION,
+        "remoteVersion": tag
+    }))
+}
+
+#[tauri::command]
+async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Value, String> {
+    let url = "https://github.com/iansitooas/SSpotify/releases/latest/download/SSpotify-Setup.exe";
+    let resp = ctx
+        .proxy
+        .http
+        .get(url)
+        .header("User-Agent", "SSpotify-Updater")
+        .timeout(std::time::Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|e| format!("Error descargando actualizador: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Ok(json!({ "ok": false, "error": format!("HTTP {}", resp.status()) }));
+    }
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Error leyendo instalador: {}", e))?;
+    if bytes.len() < 1_000_000 {
+        return Ok(json!({ "ok": false, "error": "Instalador incompleto" }));
+    }
+    let out_path = std::env::temp_dir().join("SSpotify-Setup.exe");
+    fs::write(&out_path, &bytes).map_err(|e| format!("No se pudo guardar instalador: {}", e))?;
+
+    let _ = Command::new(&out_path).spawn();
+    let app_clone = app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        app_clone.exit(0);
+    });
+    Ok(json!({ "ok": true, "needsRestart": false }))
 }
 
 #[tauri::command]
@@ -1204,6 +1283,9 @@ fn main() {
 
     let http_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
+        .pool_idle_timeout(std::time::Duration::from_secs(60))
+        .pool_max_idle_per_host(6)
+        .tcp_nodelay(true)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -1271,6 +1353,7 @@ fn main() {
             folder_import_local_mp3s,
             updater_get_info,
             updater_check,
+            updater_apply,
             mobile_get_info
         ])
         .run(tauri::generate_context!())

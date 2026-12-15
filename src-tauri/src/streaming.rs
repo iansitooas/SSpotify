@@ -25,6 +25,7 @@ use std::os::windows::process::CommandExt;
 pub const PROXY_PORT: u16 = 4848;
 const DEFAULT_CACHE_LIMIT_MB: u64 = 3072;
 const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct CachedStreamEntry {
@@ -40,6 +41,7 @@ pub struct CachedStreamEntry {
 pub struct MemStreamUrl {
     pub url: String,
     pub mime_type: String,
+    pub user_agent: String,
     pub fetched_at: u64,
 }
 
@@ -145,22 +147,80 @@ impl ProxySharedState {
         self.save_cache_index(&idx);
     }
 
-    pub async fn resolve_fresh_stream_url(
-        &self,
-        video_id: &str,
-        force_refresh: bool,
-    ) -> Option<MemStreamUrl> {
-        let now = Self::now_ms();
-        if !force_refresh {
-            if let Ok(cache) = self.url_cache.lock() {
-                if let Some(m) = cache.get(video_id) {
-                    if now.saturating_sub(m.fetched_at) < 2 * 60 * 60 * 1000 {
-                        return Some(m.clone());
-                    }
+    async fn resolve_via_innertube(&self, video_id: &str) -> Option<MemStreamUrl> {
+        let body = json!({
+            "videoId": video_id,
+            "context": {
+                "client": {
+                    "clientName": "ANDROID_VR",
+                    "clientVersion": "1.60.19",
+                    "deviceMake": "Oculus",
+                    "deviceModel": "Quest 3",
+                    "osName": "Android",
+                    "osVersion": "12L",
+                    "androidSdkVersion": 32,
+                    "hl": "es",
+                    "gl": "AR"
                 }
+            },
+            "contentCheckOk": true,
+            "racyCheckOk": true
+        });
+
+        let resp = self
+            .http
+            .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+            .header("User-Agent", ANDROID_VR_UA)
+            .timeout(std::time::Duration::from_secs(6))
+            .json(&body)
+            .send()
+            .await
+            .ok()?;
+
+        if !resp.status().is_success() {
+            return None;
+        }
+        let data: Value = resp.json().await.ok()?;
+        let formats = data
+            .pointer("/streamingData/adaptiveFormats")
+            .and_then(|v| v.as_array())?;
+
+        // Priorizar audio/webm (Opus itag 251) por compatibilidad 100% WebView2 + HTTP 206 Range
+        let mut best_webm: Option<(u64, String, String)> = None;
+        let mut best_any: Option<(u64, String, String)> = None;
+        for f in formats {
+            let url = match f.get("url").and_then(|v| v.as_str()) {
+                Some(u) if u.starts_with("http") => u,
+                _ => continue,
+            };
+            let mime = f
+                .get("mimeType")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if !mime.starts_with("audio/") {
+                continue;
+            }
+            let br = f.get("bitrate").and_then(|v| v.as_u64()).unwrap_or(0);
+            let clean_mime = mime.split(';').next().unwrap_or("audio/webm").trim().to_string();
+            if clean_mime.contains("webm") {
+                if best_webm.as_ref().map(|b| br > b.0).unwrap_or(true) {
+                    best_webm = Some((br, url.to_string(), clean_mime));
+                }
+            } else if best_any.as_ref().map(|b| br > b.0).unwrap_or(true) {
+                best_any = Some((br, url.to_string(), clean_mime));
             }
         }
 
+        let (_, url, mime_type) = best_webm.or(best_any)?;
+        Some(MemStreamUrl {
+            url,
+            mime_type,
+            user_agent: ANDROID_VR_UA.to_string(),
+            fetched_at: Self::now_ms(),
+        })
+    }
+
+    async fn resolve_via_ytdlp(&self, video_id: &str) -> Option<MemStreamUrl> {
         let ytdlp = self.ytdlp_path.clone();
         let vid = video_id.to_string();
         let resolved_url = tokio::task::spawn_blocking(move || {
@@ -170,6 +230,11 @@ impl ProxySharedState {
                 "-f",
                 "bestaudio[ext=webm]/bestaudio",
                 "--no-playlist",
+                "--no-warnings",
+                "--no-config",
+                "--force-ipv4",
+                "--socket-timeout",
+                "8",
                 "--no-check-certificates",
                 &format!("https://www.youtube.com/watch?v={}", vid),
             ]);
@@ -187,15 +252,61 @@ impl ProxySharedState {
         .ok()
         .flatten()?;
 
-        let info = MemStreamUrl {
+        Some(MemStreamUrl {
             url: resolved_url,
             mime_type: "audio/webm".to_string(),
+            user_agent: CHROME_UA.to_string(),
             fetched_at: Self::now_ms(),
+        })
+    }
+
+    pub async fn resolve_fresh_stream_url(
+        &self,
+        video_id: &str,
+        force_refresh: bool,
+    ) -> Option<MemStreamUrl> {
+        let now = Self::now_ms();
+        if !force_refresh {
+            if let Ok(cache) = self.url_cache.lock() {
+                if let Some(m) = cache.get(video_id) {
+                    if now.saturating_sub(m.fetched_at) < 2 * 60 * 60 * 1000 {
+                        return Some(m.clone());
+                    }
+                }
+            }
+        }
+
+        // 1. Camino ultra rápido (~250ms): InnerTube ANDROID_VR directo en Rust (sin arrancar Python/yt-dlp)
+        let info = match self.resolve_via_innertube(video_id).await {
+            Some(i) => i,
+            // 2. Fallback automático a yt-dlp.exe si InnerTube no devuelve URL directa
+            None => self.resolve_via_ytdlp(video_id).await?,
         };
+
         if let Ok(mut cache) = self.url_cache.lock() {
             cache.insert(video_id.to_string(), info.clone());
         }
         Some(info)
+    }
+
+    pub fn prefetch_stream_url(self: &Arc<Self>, video_id: String) {
+        if video_id.is_empty() {
+            return;
+        }
+        if self.get_cached_file(&video_id).is_some() {
+            return;
+        }
+        if let Ok(cache) = self.url_cache.lock() {
+            if let Some(m) = cache.get(&video_id) {
+                if Self::now_ms().saturating_sub(m.fetched_at) < 2 * 60 * 60 * 1000 {
+                    return;
+                }
+            }
+        }
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            let _ = state.resolve_fresh_stream_url(&video_id, false).await;
+        });
     }
 }
 
@@ -430,6 +541,7 @@ fn spawn_bg_cache_download(
     video_id: String,
     stream_url: String,
     mime: String,
+    user_agent: String,
     title: String,
     artist: String,
 ) {
@@ -445,6 +557,8 @@ fn spawn_bg_cache_download(
     }
 
     tokio::spawn(async move {
+        // Esperar 600ms para darle 100% del ancho de banda inicial al reproductor en vivo
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
         let _ = fs::create_dir_all(&state.cache_dir);
         let ext = if mime.contains("webm") { "webm" } else { "mp3" };
         let final_name = format!("{}.{}", video_id, ext);
@@ -454,7 +568,7 @@ fn spawn_bg_cache_download(
         let res = state
             .http
             .get(&stream_url)
-            .header("User-Agent", CHROME_UA)
+            .header("User-Agent", &user_agent)
             .send()
             .await;
 
@@ -532,29 +646,49 @@ async fn handle_stream_proxy(
         }
     }
 
-    let info = match state.resolve_fresh_stream_url(&vid, force_refresh).await {
+    let mut info = match state.resolve_fresh_stream_url(&vid, force_refresh).await {
         Some(i) => i,
         None => return (StatusCode::BAD_GATEWAY, "Stream unavailable").into_response(),
     };
 
-    spawn_bg_cache_download(
-        state.clone(),
-        vid.clone(),
-        info.url.clone(),
-        info.mime_type.clone(),
-        q.title.unwrap_or_default(),
-        q.artist.unwrap_or_default(),
-    );
-
-    let mut req = state.http.get(&info.url).header("User-Agent", CHROME_UA);
+    let mut req = state.http.get(&info.url).header("User-Agent", &info.user_agent);
     if let Some(r) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, r);
     }
 
-    let up_res = match req.send().await {
+    let mut up_res = match req.send().await {
         Ok(r) => r,
         Err(_) => return (StatusCode::BAD_GATEWAY, "Upstream error").into_response(),
     };
+
+    // Si InnerTube devolvió 403/410, reintentar automáticamente con yt-dlp.exe
+    if matches!(up_res.status().as_u16(), 403 | 404 | 410) {
+        if let Some(fallback) = state.resolve_via_ytdlp(&vid).await {
+            if let Ok(mut cache) = state.url_cache.lock() {
+                cache.insert(vid.clone(), fallback.clone());
+            }
+            info = fallback;
+            let mut retry_req = state.http.get(&info.url).header("User-Agent", &info.user_agent);
+            if let Some(r) = headers.get(header::RANGE) {
+                retry_req = retry_req.header(header::RANGE, r);
+            }
+            if let Ok(r2) = retry_req.send().await {
+                up_res = r2;
+            }
+        }
+    }
+
+    if up_res.status().is_success() || up_res.status().as_u16() == 206 {
+        spawn_bg_cache_download(
+            state.clone(),
+            vid.clone(),
+            info.url.clone(),
+            info.mime_type.clone(),
+            info.user_agent.clone(),
+            q.title.unwrap_or_default(),
+            q.artist.unwrap_or_default(),
+        );
+    }
 
     let status = StatusCode::from_u16(up_res.status().as_u16()).unwrap_or(StatusCode::OK);
     let mut builder = Response::builder()
