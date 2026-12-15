@@ -1619,130 +1619,47 @@
         </svg>
         <span id="otaHeaderVersion">v1.5.9</span>
       </button>
-      <button class="header-badge header-storage-btn" id="storageBadge" title="Modo de almacenamiento: Celular o Google Drive">
-        <span id="storageBadgeIcon">💾</span>
-        <span id="storageBadgeText">En celular</span>
+      <button class="header-badge header-storage-btn" id="storageBadge" title="Streaming y descargas offline">
+        <span id="storageBadgeIcon">⚡</span>
+        <span id="storageBadgeText">Streaming</span>
       </button>
     </div>
   </header>
 
-  <!-- MODAL DE ALMACENAMIENTO & GOOGLE DRIVE (MÓVIL) -->
+  <!-- MODAL DE STREAMING Y DESCARGAS OFFLINE (MÓVIL) -->
   <div id="modalStorageSettings" class="mobile-modal-backdrop" style="display:none;">
     <div class="mobile-modal-sheet">
       <div class="mobile-modal-header">
         <div class="mmh-title-wrap">
-          <span class="mmh-icon">⚙️</span>
+          <span class="mmh-icon">⚡</span>
           <div>
-            <h3>Almacenamiento</h3>
-            <p>Elige dónde guardar y reproducir tu música</p>
+            <h3>Streaming y Offline</h3>
+            <p>Escucha al instante o descarga tus favoritas</p>
           </div>
         </div>
         <button type="button" id="btnCloseStorageModal" class="mmh-close-btn" title="Cerrar">✕</button>
       </div>
 
       <div class="mobile-modal-body">
-        <!-- OPCIÓN 1: CELULAR (LOCAL) -->
         <div class="storage-option-card active" id="optCardLocal" data-mode="local">
           <div class="soc-top">
-            <div class="soc-icon">📱</div>
+            <div class="soc-icon">⚡</div>
             <div class="soc-info">
               <div class="soc-header-row">
-                <h4>En mi Celular</h4>
-                <span class="soc-pill pill-green">Offline</span>
+                <h4>Streaming + Descargas Offline</h4>
+                <span class="soc-pill pill-green">Activo</span>
               </div>
-              <p>Guarda las canciones en la memoria interna de tu celular para escuchar sin internet y sin gastar datos móviles.</p>
-            </div>
-            <div class="soc-radio">
-              <span class="soc-dot"></span>
+              <p>Las canciones suenan al instante por streaming con caché automática. Toca <strong>↓ Offline</strong> en cualquier tema para guardarlo en tu celular sin internet.</p>
             </div>
           </div>
           <div class="soc-stats" id="socLocalStats">
-            Canciones en memoria: <strong id="mobileLocalCount">0</strong>
-          </div>
-        </div>
-
-        <!-- OPCIÓN 2: GOOGLE DRIVE (NUBE) -->
-        <div class="storage-option-card" id="optCardDrive" data-mode="drive">
-          <div class="soc-top">
-            <div class="soc-icon">☁️</div>
-            <div class="soc-info">
-              <div class="soc-header-row">
-                <h4>Google Drive</h4>
-                <span class="soc-pill pill-blue">0 MB en Celular</span>
-              </div>
-              <p>Sincroniza y guarda tus canciones en la nube de Google Drive sin ocupar espacio en tu celular.</p>
-            </div>
-            <div class="soc-radio">
-              <span class="soc-dot"></span>
-            </div>
-          </div>
-
-          <!-- RECOMENDACIÓN DE CUENTA NUEVA -->
-          <div class="mobile-drive-rec-box">
-            <span class="mdr-icon">💡</span>
-            <div class="mdr-text">
-              <strong>Consejo para aprovechar el espacio:</strong>
-              <p>Te sugerimos conectar una <strong>cuenta de Google nueva o secundaria</strong> para tener sus <strong>15 GB gratuitos limpios</strong> dedicados exclusivamente a tu música.</p>
-            </div>
-          </div>
-
-          <!-- DETALLES DE CUENTA DRIVE -->
-          <div class="mobile-drive-account-box" id="mobileDriveAccountBox">
-            <div id="mDriveNotConnected">
-              <div class="m-drive-status-row">
-                <span>Seguridad:</span>
-                <span class="badge-disconnected" id="mDriveStatusLabel">🔒 Verificación requerida</span>
-              </div>
-              <p style="font-size:11px; color:var(--sp-subdued); margin:0 0 10px; line-height:1.4;">
-                Para que nadie pueda acceder al almacenamiento de otra persona, debes identificarte con tu contraseña y permisos oficiales de Google.
-              </p>
-              <div class="m-drive-inputs">
-                <button type="button" class="btn-connect-drive" id="btnConnectMobileDrive">
-                  <svg viewBox="0 0 24 24" width="18" height="18">
-                    <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-                    <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-                    <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-                    <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
-                  </svg>
-                  <span id="btnConnectDriveText">Verificar con Google (Iniciar sesión)</span>
-                </button>
-              </div>
-            </div>
-
-            <div id="mDriveConnected" style="display:none;">
-              <div class="m-drive-connected-row">
-                <div class="m-drive-avatar" id="mDriveAvatar">G</div>
-                <div class="m-drive-info">
-                  <span class="m-drive-badge">✓ Cuenta verificada con Google</span>
-                  <span class="m-drive-email" id="mDriveEmail">usuario@gmail.com</span>
-                  <span class="m-drive-folder">📁 Mi unidad / SSpotify_Musica</span>
-                </div>
-                <button type="button" class="btn-disconnect-mini" id="btnDisconnectMobileDrive">Cerrar sesión</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- OPCIÓN 3: AMBOS (CELULAR + DRIVE) -->
-        <div class="storage-option-card" id="optCardBoth" data-mode="both">
-          <div class="soc-top">
-            <div class="soc-icon">🔄</div>
-            <div class="soc-info">
-              <div class="soc-header-row">
-                <h4>Ambos (Celular + Drive)</h4>
-                <span class="soc-pill pill-purple">Offline + Nube</span>
-              </div>
-              <p>Guarda las canciones en tu celular para escuchar sin internet Y sincroniza automáticamente un respaldo en tu Google Drive.</p>
-            </div>
-            <div class="soc-radio">
-              <span class="soc-dot"></span>
-            </div>
+            Descargadas offline: <strong id="mobileLocalCount">0</strong> canciones
           </div>
         </div>
       </div>
 
       <div class="mobile-modal-footer">
-        <button type="button" class="btn-save-storage" id="btnApplyStorageMode">Listo / Aplicar</button>
+        <button type="button" class="btn-save-storage" id="btnApplyStorageMode">Listo</button>
       </div>
     </div>
   </div>
@@ -1750,7 +1667,7 @@
   <!-- BANNER FLOTANTE DE ACTUALIZACIÓN AUTOMÁTICA OTA -->
   <div id="otaUpdateBanner" class="ota-update-banner" style="display:none;">
     <div class="oub-content">
-      <span class="oub-badge">✨ ACTUALIZACIÓN v<span id="otaVersionNum">1.5.4</span> DISPONIBLE</span>
+      <span class="oub-badge">✨ ACTUALIZACIÓN v<span id="otaVersionNum">1.6.0</span> DISPONIBLE</span>
       <p>Se descargó una nueva versión automáticamente. Toca para reiniciar la app al instante sin reinstalar el APK.</p>
     </div>
     <button id="btnReloadOtaApp" class="oub-action-btn">Reiniciar y aplicar</button>
@@ -1759,10 +1676,10 @@
   <!-- AVISO DE PRIMERA VEZ (MÓVIL) -->
   <div id="mobileStorageNotice" class="mobile-storage-notice" style="display:none;">
     <div class="msn-top">
-      <span>💡 <strong>Aviso de Almacenamiento</strong></span>
+      <span>⚡ <strong>Streaming y Offline</strong></span>
       <button id="btnDismissMobileNotice" class="msn-close" title="Cerrar aviso">✕</button>
     </div>
-    <p>La música descargada se guarda en la memoria interna de tu celular para escuchar sin internet. En la versión de PC también dispones de Google Drive (te sugerimos usar una cuenta nueva para aprovechar sus 15 GB gratuitos).</p>
+    <p>Puedes reproducir cualquier canción al instante sin descargarla. Si quieres escucharla sin internet, toca el botón <strong>↓ Offline</strong> para guardarla en tu celular.</p>
   </div>
 
   <!-- TAB 1: INICIO / EXPLORAR -->
@@ -1868,8 +1785,8 @@
         </svg>
         <span>Agregar</span>
       </button>
-      <button type="button" class="btn-pl-sync-both" id="btnSyncPlBoth" title="Guardar en tu Celular (Offline) y respaldar en Google Drive">
-        <span>🔄 Ambos (Cel + Drive)</span>
+      <button type="button" class="btn-pl-sync-both" id="btnDownloadPlaylistOffline" title="Descargar toda la playlist offline en tu celular">
+        <span>↓ Offline</span>
       </button>
       <button type="button" class="btn-sp-play-fab" id="btnPlayAllPlaylist" title="Reproducir playlist">
         <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
@@ -3338,12 +3255,10 @@
       return savedTracks.find(t => isSameCanonicalTrack(t, track)) || null;
     }
 
-    // ==================== DESCARGA OFFLINE AL CELULAR & GOOGLE DRIVE ====================
+    // ==================== DESCARGA OFFLINE AL CELULAR ====================
     async function handleDownloadTrack(track, btnEl, forcedMode = '') {
-      const mode = forcedMode || currentStorageMode || 'local';
       const existingSaved = findMatchingSavedTrack(track);
       if (existingSaved && !forcedMode) {
-        // Si ya está descargada (o es una variante Lyrics / Ns Cover de una ya descargada), reproducirla sin descargar duplicados
         const idxInQueue = currentQueue.findIndex(t => t && isSameCanonicalTrack(t, existingSaved));
         if (idxInQueue >= 0) {
           playTrackByIndex(idxInQueue);
@@ -3351,23 +3266,12 @@
           currentQueue = [existingSaved, ...savedTracks.filter(t => t.id !== existingSaved.id)];
           playTrackByIndex(0);
         }
-        showToast(`▶️ Reproduciendo "${existingSaved.title}" (ya descargada)`);
+        showToast(`▶️ Reproduciendo "${existingSaved.title}" (ya descargada offline)`);
         return;
       }
       if (existingSaved && forcedMode) {
         const existingBlob = await getAudioBlob(existingSaved.id);
-        if (existingBlob) {
-          if ((mode === 'drive' || mode === 'both') && driveAccountEmail && !existingSaved.driveFileId) {
-            const uploadedId = await uploadBlobToMobileDrive(existingSaved, existingBlob);
-            if (uploadedId) {
-              existingSaved.driveFileId = uploadedId;
-              existingSaved.storageMode = 'both';
-              await saveTrackOffline(existingSaved, existingBlob);
-              savedTracks = await getSavedTracks();
-            }
-          }
-          return;
-        }
+        if (existingBlob) return;
       }
 
       if (btnEl) btnEl.textContent = 'Descargando...';
@@ -3438,11 +3342,6 @@
           throw new Error(lastErr || 'No se pudo descargar la canción completa');
         }
 
-        let driveFileId = existingSaved?.driveFileId || '';
-        if ((mode === 'drive' || mode === 'both') && driveAccountEmail) {
-          driveFileId = await uploadBlobToMobileDrive(track, blob);
-        }
-
         const trackToSave = {
           id: track.id,
           title: track.title,
@@ -3451,8 +3350,7 @@
           duration: track.duration,
           streamUrl: downloadedFull ? '' : usedSourceUrl,
           previewUrl: track.previewUrl || '',
-          storageMode: mode,
-          driveFileId: driveFileId,
+          storageMode: 'local',
           savedAt: Date.now()
         };
 
@@ -3460,13 +3358,7 @@
         cacheTrack(trackToSave);
         savedTracks = await getSavedTracks();
         if (!forcedMode) {
-          if (mode === 'both') {
-            showToast(`🔄 "${track.title}" guardada en celular y respaldada en Google Drive.`);
-          } else if (mode === 'drive') {
-            showToast(`☁️ "${track.title}" sincronizada con Google Drive.`);
-          } else {
-            showToast(`💾 "${track.title}" guardada en tu celular.`);
-          }
+          showToast(`💾 "${track.title}" descargada offline en tu celular.`);
         }
         renderAllViews();
       } catch (err) {
@@ -3682,7 +3574,7 @@
         </div>
         <div class="track-right-actions">
           <button class="btn-dl ${isSaved ? 'saved' : ''}">
-            ${savedBoth ? '🔄 Ambos' : (isSaved ? '▶ Guardada' : (currentStorageMode === 'both' ? '🔄 Ambos' : (currentStorageMode === 'drive' ? '☁️ Drive' : '↓ Guardar')))}
+            ${isSaved ? '▶ Offline' : '↓ Offline'}
           </button>
           <button class="btn-more-options" title="Opciones">⋮</button>
           ${isSaved && !options.inPlaylistId ? `<button class="btn-del-mini" title="Borrar del cel">✕</button>` : ''}
@@ -4393,78 +4285,22 @@
 
     // Inicializar
     
-    // ==================== GESTOR DE ALMACENAMIENTO & GOOGLE DRIVE ====================
-    let currentStorageMode = localStorage.getItem('sspotify_mobile_storage_mode') || 'local';
-    let driveAccountEmail = localStorage.getItem('sspotify_mobile_drive_email') || '';
-    let pendingModalMode = currentStorageMode;
+    // ==================== GESTOR DE STREAMING Y DESCARGAS OFFLINE ====================
+    let currentStorageMode = 'local';
 
     function updateStorageHeaderBadge() {
-      const badge = document.getElementById('storageBadge');
       const icon = document.getElementById('storageBadgeIcon');
       const text = document.getElementById('storageBadgeText');
-      if (!badge || !icon || !text) return;
+      if (icon) icon.textContent = '⚡';
+      if (text) text.textContent = 'Streaming';
 
-      badge.classList.remove('mode-drive', 'mode-both');
-      if (currentStorageMode === 'both') {
-        badge.classList.add('mode-both');
-        icon.textContent = '🔄';
-        text.textContent = 'Cel + Drive';
-      } else if (currentStorageMode === 'drive') {
-        badge.classList.add('mode-drive');
-        icon.textContent = '☁️';
-        text.textContent = driveAccountEmail ? driveAccountEmail.split('@')[0] : 'Google Drive';
-      } else {
-        icon.textContent = '💾';
-        text.textContent = 'En celular';
-      }
-
-      // Actualizar título en pestaña Biblioteca
       const libTitle = document.querySelector('#tabLibrary .section-title span:first-child');
-      if (libTitle) {
-        if (currentStorageMode === 'both') {
-          libTitle.textContent = 'Celular Offline + Google Drive';
-        } else if (currentStorageMode === 'drive') {
-          libTitle.textContent = 'Música en Google Drive (Nube)';
-        } else {
-          libTitle.textContent = 'Descargas en tu celular';
-        }
-      }
-    }
-
-    function syncStorageModalUI() {
-      const cardLocal = document.getElementById('optCardLocal');
-      const cardDrive = document.getElementById('optCardDrive');
-      const cardBoth = document.getElementById('optCardBoth');
-      const notConnBox = document.getElementById('mDriveNotConnected');
-      const connBox = document.getElementById('mDriveConnected');
-      const emailText = document.getElementById('mDriveEmail');
-      const avatar = document.getElementById('mDriveAvatar');
-      const countEl = document.getElementById('mobileLocalCount');
-      const emailInput = document.getElementById('mobileDriveEmailInput');
-
-      if (countEl) countEl.textContent = savedTracks ? String(savedTracks.length) : '0';
-
-      cardLocal?.classList.toggle('active', pendingModalMode === 'local');
-      cardDrive?.classList.toggle('active', pendingModalMode === 'drive');
-      cardDrive?.classList.toggle('card-drive', pendingModalMode === 'drive');
-      cardBoth?.classList.toggle('active', pendingModalMode === 'both');
-      cardBoth?.classList.toggle('card-both', pendingModalMode === 'both');
-
-      if (driveAccountEmail) {
-        if (notConnBox) notConnBox.style.display = 'none';
-        if (connBox) connBox.style.display = 'block';
-        if (emailText) emailText.textContent = driveAccountEmail;
-        if (avatar) avatar.textContent = driveAccountEmail.charAt(0).toUpperCase();
-      } else {
-        if (notConnBox) notConnBox.style.display = 'block';
-        if (connBox) connBox.style.display = 'none';
-        if (emailInput && !emailInput.value) emailInput.value = '';
-      }
+      if (libTitle) libTitle.textContent = 'Descargas offline en tu celular';
     }
 
     function openStorageModal() {
-      pendingModalMode = currentStorageMode;
-      syncStorageModalUI();
+      const countEl = document.getElementById('mobileLocalCount');
+      if (countEl) countEl.textContent = savedTracks ? String(savedTracks.length) : '0';
       const modal = document.getElementById('modalStorageSettings');
       if (modal) modal.style.display = 'flex';
     }
@@ -4475,136 +4311,17 @@
     }
 
     function initStorageManager() {
-      // Sincronizar cuenta, carpeta y modo de almacenamiento persistidos nativamente en Android
-      if (window.SSpotifyNative && window.SSpotifyNative.getGoogleDriveAccount) {
-        try {
-          const nativeAcc = window.SSpotifyNative.getGoogleDriveAccount();
-          if (nativeAcc) {
-            driveAccountEmail = nativeAcc;
-            localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
-          }
-          if (window.SSpotifyNative.getDriveFolderId) {
-            const nativeFolder = window.SSpotifyNative.getDriveFolderId();
-            if (nativeFolder && !localStorage.getItem('sspotify_mobile_drive_folder_id')) {
-              localStorage.setItem('sspotify_mobile_drive_folder_id', nativeFolder);
-            }
-          }
-          if (window.SSpotifyNative.getStorageMode) {
-            const nativeMode = window.SSpotifyNative.getStorageMode();
-            if (nativeMode && (nativeMode === 'local' || driveAccountEmail)) {
-              currentStorageMode = nativeMode;
-              pendingModalMode = nativeMode;
-              localStorage.setItem('sspotify_mobile_storage_mode', nativeMode);
-            } else if (driveAccountEmail && (currentStorageMode === 'drive' || currentStorageMode === 'both')) {
-              window.SSpotifyNative.setStorageMode?.(currentStorageMode);
-            }
-          }
-        } catch {}
-      }
-
       updateStorageHeaderBadge();
-
-      // Callback invocado automáticamente cuando Google aprueba el inicio de sesión
-      window.onGoogleDriveAuthSuccess = function(email) {
-        driveAccountEmail = email;
-        localStorage.setItem('sspotify_mobile_drive_email', driveAccountEmail);
-        const preservedMode = currentStorageMode === 'both' ? 'both' : 'drive';
-        currentStorageMode = preservedMode;
-        pendingModalMode = preservedMode;
-        localStorage.setItem('sspotify_mobile_storage_mode', preservedMode);
-        try { window.SSpotifyNative?.setStorageMode?.(preservedMode); } catch {}
-        updateStorageHeaderBadge();
-        syncStorageModalUI();
-        showToast(`✅ Cuenta "${email}" verificada oficialmente por Google`);
-        renderAllViews();
-      };
-
-      // Abrir modal al pulsar el botón del header
-      document.getElementById('storageBadge')?.addEventListener('click', () => {
-        openStorageModal();
-      });
-
-      // Cerrar modal
+      document.getElementById('storageBadge')?.addEventListener('click', openStorageModal);
       document.getElementById('btnCloseStorageModal')?.addEventListener('click', closeStorageModal);
+      document.getElementById('btnApplyStorageMode')?.addEventListener('click', closeStorageModal);
       document.getElementById('modalStorageSettings')?.addEventListener('click', (e) => {
         if (e.target.id === 'modalStorageSettings') closeStorageModal();
-      });
-
-      // Alternar entre celular, drive y ambos en el modal
-      document.getElementById('optCardLocal')?.addEventListener('click', () => {
-        pendingModalMode = 'local';
-        syncStorageModalUI();
-      });
-
-      document.getElementById('optCardDrive')?.addEventListener('click', () => {
-        pendingModalMode = 'drive';
-        syncStorageModalUI();
-      });
-
-      document.getElementById('optCardBoth')?.addEventListener('click', () => {
-        pendingModalMode = 'both';
-        syncStorageModalUI();
-      });
-
-      // Iniciar sesión oficial de Google con verificación por contraseña
-      document.getElementById('btnConnectMobileDrive')?.addEventListener('click', () => {
-        const btnText = document.getElementById('btnConnectDriveText');
-        if (btnText) btnText.textContent = 'Abriendo inicio de sesión oficial de Google...';
-        showToast('Inicia sesión en la página oficial de Google con tu correo y contraseña...');
-
-        if (window.SSpotifyNative && window.SSpotifyNative.loginGoogleDrive) {
-          window.SSpotifyNative.loginGoogleDrive();
-        } else {
-          // Fallback para navegador web estándar
-          const OAUTH_CLIENT_ID = '202264815644.apps.googleusercontent.com';
-          const REDIRECT_URI = 'http://127.0.0.1:53218/';
-          const oauthUrl = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${OAUTH_CLIENT_ID}&redirect_uri=${encodeURIComponent(REDIRECT_URI)}&response_type=code&scope=${encodeURIComponent('openid email profile https://www.googleapis.com/auth/drive.file')}&access_type=offline&prompt=consent%20select_account`;
-          window.location.href = oauthUrl;
-        }
-      });
-
-      // Desvincular / Cerrar sesión de Google Drive
-      document.getElementById('btnDisconnectMobileDrive')?.addEventListener('click', () => {
-        if (window.SSpotifyNative && window.SSpotifyNative.disconnectGoogleDrive) {
-          try { window.SSpotifyNative.disconnectGoogleDrive(); } catch {}
-        }
-        driveAccountEmail = '';
-        localStorage.removeItem('sspotify_mobile_drive_email');
-        currentStorageMode = 'local';
-        pendingModalMode = 'local';
-        localStorage.setItem('sspotify_mobile_storage_mode', 'local');
-        updateStorageHeaderBadge();
-        syncStorageModalUI();
-        showToast('Sesión de Google Drive cerrada. Modo Celular activado.');
-        renderAllViews();
-      });
-
-      // Aplicar modo de almacenamiento seleccionado
-      document.getElementById('btnApplyStorageMode')?.addEventListener('click', () => {
-        if ((pendingModalMode === 'drive' || pendingModalMode === 'both') && !driveAccountEmail) {
-          showToast('⚠️ Debes verificar tu cuenta con Google antes de activar Google Drive');
-          return;
-        }
-
-        currentStorageMode = pendingModalMode;
-        localStorage.setItem('sspotify_mobile_storage_mode', currentStorageMode);
-        try { window.SSpotifyNative?.setStorageMode?.(currentStorageMode); } catch {}
-        updateStorageHeaderBadge();
-        closeStorageModal();
-
-        if (currentStorageMode === 'both') {
-          showToast(`🔄 Modo Ambos activado (Celular + Drive de ${driveAccountEmail.split('@')[0]})`);
-        } else if (currentStorageMode === 'drive') {
-          showToast(`☁️ Modo Google Drive activado (${driveAccountEmail.split('@')[0]})`);
-        } else {
-          showToast('💾 Modo En Celular activado (Memoria interna)');
-        }
-        renderAllViews();
       });
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.5.34';
+    const CURRENT_CLIENT_VERSION = '1.6.0';
 
     function initPlaylistsUI() {
       loadPlaylists();
@@ -4736,28 +4453,23 @@
         openPlaylistDetail(pl.id);
       });
 
-      // Sincronizar toda la playlist en AMBOS: Celular (Offline) + Google Drive (Nube)
-      document.getElementById('btnSyncPlBoth')?.addEventListener('click', async () => {
+      // Descargar toda la playlist offline en el celular
+      document.getElementById('btnDownloadPlaylistOffline')?.addEventListener('click', async () => {
         const pl = playlists.find(p => p.id === activePlaylistId);
         if (!pl || !pl.trackIds.length) {
-          showToast('La playlist no tiene canciones para sincronizar');
-          return;
-        }
-        if (!driveAccountEmail) {
-          showToast('⚠️ Primero verifica tu cuenta de Google Drive');
-          openStorageModal();
+          showToast('La playlist no tiene canciones para descargar');
           return;
         }
         const plTracks = pl.trackIds.map(id => trackCatalog[id] || savedTracks.find(t => t.id === id)).filter(Boolean);
-        showToast(`🔄 Sincronizando "${pl.name}" en Celular + Google Drive (${plTracks.length} canciones)...`);
-        let synced = 0;
+        showToast(`⬇️ Descargando "${pl.name}" offline (${plTracks.length} canciones)...`);
+        let savedCount = 0;
         for (let i = 0; i < plTracks.length; i++) {
           try {
-            await handleDownloadTrack(plTracks[i], null, 'both');
-            synced++;
+            await handleDownloadTrack(plTracks[i], null, 'local');
+            savedCount++;
           } catch {}
         }
-        showToast(`✅ "${pl.name}" disponible en Celular y respaldada en Google Drive (${synced}/${plTracks.length})`);
+        showToast(`✅ "${pl.name}" disponible offline (${savedCount}/${plTracks.length})`);
         openPlaylistDetail(pl.id);
         renderAllViews();
       });

@@ -107,13 +107,13 @@
           </div>
 
           <div class="sp-topbar-right">
-            <!-- GOOGLE DRIVE / STORAGE MODE PILL -->
-            <button class="sp-pill-outline drive-top-btn" id="btnOpenDriveModal" title="Configurar Google Drive o Almacenamiento Local">
-              <span class="drive-dot" id="driveStatusDot"></span>
+            <!-- STREAMING & CACHE STORAGE PILL -->
+            <button class="sp-pill-outline drive-top-btn" id="btnOpenCacheModal" title="Streaming automático, caché local (3 GB) y descargas offline">
+              <span class="drive-dot" id="cacheStatusDot" style="background: var(--sp-accent);"></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
               </svg>
-              <span id="driveTopBtnLabel">💾 Local</span>
+              <span id="cacheTopBtnLabel">⚡ Streaming</span>
             </button>
 
             <!-- LIVE JAM BUTTON -->
@@ -291,15 +291,6 @@
               <span>Compartir con amigo</span>
             </button>
 
-            <button class="sp-pill-outline hidden" id="btnSyncPlaylistBoth" title="Tener todas las canciones de esta playlist en tu PC y también en Google Drive">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-              </svg>
-              <span>🔄 Ambos (PC + Drive)</span>
-            </button>
-
             <button class="sp-delete-pl-btn hidden" id="btnDeleteCurrentPlaylist">
               Eliminar playlist
             </button>
@@ -365,11 +356,6 @@
               </div>
 
               <div class="sp-batch-bar">
-                <select id="dlStorageModeSelect" class="sp-storage-select" title="Elegir dónde guardar las canciones">
-                  <option value="local">💾 Descargar en PC (Offline)</option>
-                  <option value="drive">☁️ Guardar en Google Drive / Nube (0 MB en PC)</option>
-                  <option value="both">🔄 Ambos (PC Offline + Google Drive)</option>
-                </select>
                 <label class="sp-chk-label">
                   <input type="checkbox" id="chkCreatePlaylist" />
                   <span>Guardar en playlist:</span>
@@ -387,18 +373,9 @@
                     <polyline points="7 10 12 15 17 10"></polyline>
                     <line x1="12" y1="15" x2="12" y2="3"></line>
                   </svg>
-                  <span id="btnDownloadSelectedText">Descargar seleccionadas</span>
+                  <span id="btnDownloadSelectedText">Descargar offline</span>
                 </button>
               </div>
-            </div>
-
-            <!-- ADVERTENCIA CUANDO ESTÁ ACTIVO GOOGLE DRIVE / NUBE -->
-            <div id="dlDriveWarningBanner" class="drive-warning-banner hidden">
-              <span class="drive-warn-icon">⚠️</span>
-              <div>
-                <strong>Modo Google Drive / Nube activado:</strong> La música se vinculará/guardará en tu Drive sin ocupar espacio en tu computadora, pero <strong>necesitarás conexión a internet</strong> para poder reproducirla.
-              </div>
-              <button class="sp-jam-mini-btn" id="btnConfigDriveFromBanner">Configurar Drive</button>
             </div>
 
             <!-- SPOTIFY 2-COLUMN SEARCH LAYOUT -->
@@ -674,183 +651,103 @@
   </div>
 
   
-  <!-- MODAL: BIENVENIDA Y AVISO DE ALMACENAMIENTO (PRIMERA VEZ) -->
+  <!-- MODAL: BIENVENIDA Y FUNCIONAMIENTO (PRIMERA VEZ) -->
   <div id="modalWelcomeNotice" class="modal-backdrop hidden">
     <div class="modal-box modal-welcome-card">
       <div class="welcome-header">
         <div class="welcome-icon-box">🎵</div>
         <div>
           <h3>¡Bienvenido a SSpotify!</h3>
-          <p class="welcome-subtitle">Aviso importante sobre el almacenamiento de tu música</p>
+          <p class="welcome-subtitle">Streaming instantáneo + Caché inteligente + Descarga Offline opcional</p>
         </div>
       </div>
 
       <div class="welcome-storage-grid">
         <div class="welcome-storage-item">
-          <div class="welcome-item-icon">💾</div>
+          <div class="welcome-item-icon">⚡</div>
           <div class="welcome-item-body">
-            <h4>Almacenamiento Local (Por Defecto)</h4>
-            <p>Toda la música que busques y descargues se guarda <strong>directamente en tu computadora</strong>. Podrás escuchar tus canciones offline en cualquier momento sin internet y en máxima fidelidad.</p>
+            <h4>Streaming Instantáneo + Caché Automática</h4>
+            <p>Busca cualquier canción y dale Play al instante sin esperar descargas. Lo que escuchas se guarda en una <strong>caché automática (3 GB máx.)</strong> que borra lo menos escuchado para que tus repeticiones carguen al vuelo.</p>
           </div>
         </div>
 
         <div class="welcome-storage-item cloud-item">
-          <div class="welcome-item-icon">☁️</div>
+          <div class="welcome-item-icon">💾</div>
           <div class="welcome-item-body">
-            <h4>Opción de Nube (Google Drive)</h4>
-            <p>Si tienes poco espacio en tu disco, puedes activar el <strong>Modo Google Drive</strong> desde el botón superior. Tus canciones se sincronizan en tu propia nube y no ocupan gigabytes en tu PC.</p>
+            <h4>Descarga Offline Opcional</h4>
+            <p>¿Quieres guardar canciones o playlists completas para escucharlas sin internet siempre? Usa el botón <strong>↓ Offline</strong> cuando quieras conservar el MP3 en tu equipo.</p>
           </div>
         </div>
       </div>
 
-      <div class="welcome-drive-recommendation">
-        <span class="welcome-rec-icon">💡</span>
-        <div class="welcome-rec-text">
-          <strong>Recomendación especial para Google Drive:</strong>
-          <p>Si eliges conectar Google Drive, <strong>te recomendamos utilizar una cuenta de Google nueva o secundaria</strong> para poder aprovechar al máximo los <strong>15 GB de almacenamiento gratuito</strong> dedicados exclusivamente a tu biblioteca de música.</p>
-        </div>
-      </div>
-
       <div class="welcome-footer-actions">
-        <button type="button" class="sp-btn-subtle" id="btnWelcomeConfigDrive">☁️ Configurar Drive ahora</button>
+        <button type="button" class="sp-btn-subtle" id="btnWelcomeConfigCache">⚡ Ver caché y almacenamiento</button>
         <button type="button" class="sp-btn-green" id="btnWelcomeDismiss">¡Entendido, empezar a escuchar!</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 4: GOOGLE DRIVE & ALMACENAMIENTO EN LA NUBE (DISEÑO LIMPIO + AUTENTICACIÓN DIRECTA) -->
-  <div id="modalDrive" class="modal-backdrop hidden">
+  <!-- MODAL 4: STREAMING, CACHÉ AUTOMÁTICA LRU Y DESCARGAS OFFLINE -->
+  <div id="modalCache" class="modal-backdrop hidden">
     <div class="modal-box modal-drive-clean">
-      <!-- CABECERA DEL MODAL -->
       <div class="drive-modal-header">
         <div class="drive-modal-title-wrap">
-          <div class="drive-cloud-icon-box">☁️</div>
+          <div class="drive-cloud-icon-box">⚡</div>
           <div>
-            <h3>Almacenamiento & Google Drive</h3>
-            <p class="modal-hint">Guarda tu música en tu PC (Offline) o conecta tu Google Drive para no gastar espacio.</p>
+            <h3>Streaming, Caché y Offline</h3>
+            <p class="modal-hint">Reproduce música al instante sin descargar, con caché automática LRU y descargas offline opcionales.</p>
           </div>
         </div>
-        <button type="button" class="drive-close-x" id="btnCloseDriveModalTop" title="Cerrar">✕</button>
+        <button type="button" class="drive-close-x" id="btnCloseCacheModalTop" title="Cerrar">✕</button>
       </div>
 
-      <!-- SECCIÓN 1: AUTENTICACIÓN DE CUENTA GOOGLE DRIVE -->
-      <div class="drive-auth-card" id="driveAccountStepBox">
-        <!-- Estado 1: Sin conectar (Pide iniciar sesión en la página oficial de Google) -->
-        <div id="driveNotConnectedBox" class="drive-auth-empty">
-          <div class="drive-auth-empty-info">
-            <span class="drive-step-pill">CUENTA DE GOOGLE DRIVE</span>
-            <h4>Conecta tu cuenta para usar la nube</h4>
-            <p>Se abrirá la página oficial de autenticación de Google para iniciar sesión y crear automáticamente tu carpeta de música.</p>
-          </div>
-          <button type="button" class="google-auth-btn" id="btnLoginGoogleWindow">
-            <svg viewBox="0 0 24 24" width="18" height="18">
-              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
-              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
-              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.9z"/>
-              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 20.9 7.4 24 12 24z"/>
-            </svg>
-            <span id="btnLoginGoogleText">Iniciar sesión con Google Drive</span>
-          </button>
-        </div>
-
-        <!-- RECOMENDACIÓN DE CUENTA NUEVA PARA APROVECHAR EL ESPACIO DE DRIVE -->
-        <div class="drive-account-recommendation-box">
-          <span class="drive-rec-icon">💡</span>
-          <div class="drive-rec-content">
-            <strong>Consejo para aprovechar el espacio al máximo:</strong>
-            <p>Te recomendamos iniciar sesión con una <strong>cuenta de Google nueva</strong> (o secundaria). Así tendrás los <strong>15 GB gratuitos de Google Drive limpios y enteros</strong> para tu música sin ocupar espacio en tu disco.</p>
-          </div>
-        </div>
-
-
-        <!-- Estado 2: Cuenta autenticada + Carpeta organizada -->
-        <div id="driveConnectedBox" class="drive-auth-connected hidden">
-          <div class="drive-connected-top">
-            <div class="drive-connected-left">
-              <div class="drive-avatar-badge" id="driveConnectedAvatar">G</div>
-              <div>
-                <div class="drive-verified-pill">✓ Cuenta autenticada con Google</div>
-                <div class="drive-connected-title" id="driveConnectedEmailText">usuario@gmail.com</div>
-              </div>
-            </div>
-            <button type="button" class="sp-jam-leave-btn" id="btnDisconnectDriveAccount">Cerrar sesión</button>
-          </div>
-
-          <div class="drive-folder-organizer">
-            <div class="drive-folder-label-row">
-              <span>📁 Carpeta donde se organiza toda tu música en Drive:</span>
-              <span class="drive-folder-path-preview" id="driveActiveFolderBadge">Mi unidad / SSpotify_Musica</span>
-            </div>
-            <div class="drive-folder-controls">
-              <input type="text" id="driveSubfolderInput" value="SSpotify_Musica" placeholder="Nombre de la carpeta (ej: SSpotify_Musica)" title="Nombre de la carpeta en tu Google Drive" />
-              <button type="button" class="sp-btn-subtle" id="btnOpenOrganizedDriveFolder" title="Ver tu carpeta en Google Drive">
-                📂 Abrir mi Drive
-              </button>
-              <button type="button" class="sp-btn-subtle" id="btnPickDriveFolder" title="Opcional: vincular carpeta de Google Drive instalada en la PC">
-                📍 Unidad PC
-              </button>
-            </div>
-            <input type="hidden" id="driveFolderInput" />
-          </div>
-        </div>
-      </div>
-
-      <!-- SECCIÓN 2: ELEGIR DÓNDE SE GUARDA LA MÚSICA -->
       <div class="drive-choose-section">
-        <div class="drive-section-label">¿Dónde quieres guardar y reproducir tu música?</div>
-        <div class="drive-mode-cards">
-          <button type="button" class="drive-mode-card active" id="cardModeLocal" data-mode="local">
+        <div class="drive-mode-cards" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="drive-mode-card active" style="cursor: default; text-align: left;">
+            <div class="drive-mode-card-top">
+              <span class="drive-mode-emoji">⚡</span>
+              <span class="drive-mode-badge">Automático (LRU)</span>
+            </div>
+            <h4>Caché de Streaming</h4>
+            <p>Guarda automáticamente las canciones que escuchas para que repitan al instante y borra lo menos usado al llegar al límite.</p>
+            <div class="drive-card-stat">
+              Usado: <strong id="statCacheMB">0.0 MB</strong> (<strong id="statCacheCount">0</strong> canciones)
+            </div>
+          </div>
+
+          <div class="drive-mode-card" style="cursor: default; text-align: left;">
             <div class="drive-mode-card-top">
               <span class="drive-mode-emoji">💾</span>
-              <span class="drive-mode-badge">Funciona sin Internet</span>
+              <span class="drive-mode-badge">Siempre sin Internet</span>
             </div>
-            <h4>En mi Computadora (Local)</h4>
-            <p>Descarga los archivos MP3 en tu PC para escucharlos offline en cualquier momento.</p>
+            <h4>Descargas Offline (MP3)</h4>
+            <p>Canciones que descargaste manualmente con el botón <strong>↓ Offline</strong>. Nunca se borran automáticamente.</p>
             <div class="drive-card-stat">
-              En tu PC: <strong id="statLocalTracks">0</strong> canciones (<strong id="statLocalMB">0.0 MB</strong>)
+              Guardadas: <strong id="statOfflineTracks">0</strong> canciones (<strong id="statOfflineMB">0.0 MB</strong>)
             </div>
-          </button>
-
-          <button type="button" class="drive-mode-card" id="cardModeDrive" data-mode="drive">
-            <div class="drive-mode-card-top">
-              <span class="drive-mode-emoji">☁️</span>
-              <span class="drive-mode-badge badge-cloud">0 MB en PC • Requiere Internet</span>
-            </div>
-            <h4>En mi Google Drive (Carpeta)</h4>
-            <p>Guarda todas las canciones en la carpeta de tu Drive sin ocupar espacio en tu PC.</p>
-            <div class="drive-card-stat">
-              En tu carpeta Drive: <strong id="statDriveTracks">0</strong> canciones
-            </div>
-          </button>
-
-          <button type="button" class="drive-mode-card" id="cardModeBoth" data-mode="both">
-            <div class="drive-mode-card-top">
-              <span class="drive-mode-emoji">🔄</span>
-              <span class="drive-mode-badge badge-both">Híbrido • Offline + Nube</span>
-            </div>
-            <h4>Ambos (PC + Google Drive)</h4>
-            <p>Guarda las canciones en tu PC para escuchar sin internet Y respalda una copia en tu Google Drive.</p>
-            <div class="drive-card-stat">
-              Disponible en PC y respaldado en Drive
-            </div>
-          </button>
+          </div>
         </div>
       </div>
 
-      <!-- SECCIÓN 3: AVISO DE INTERNET + BOTÓN PARA LIBERAR ESPACIO -->
-      <div class="drive-footer-banner">
-        <div class="drive-warning-compact">
-          <span>⚠️</span>
-          <span>Con <strong>Google Drive</strong> no ocupas espacio en tu PC, pero <strong>necesitarás internet</strong> para reproducir esa música.</span>
+      <div class="drive-footer-banner" style="flex-wrap: wrap; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <label for="cacheLimitSelect" style="font-size: 13px; color: var(--sp-subdued);">Límite máximo de caché:</label>
+          <select id="cacheLimitSelect" class="sp-storage-select" style="min-width: 120px;">
+            <option value="1024">1 GB</option>
+            <option value="2048">2 GB</option>
+            <option value="3072" selected>3 GB (Recomendado)</option>
+            <option value="5120">5 GB</option>
+            <option value="10240">10 GB</option>
+          </select>
         </div>
-        <button type="button" class="sp-btn-subtle drive-free-btn" id="btnFreeAllLocalSpace">
-          ☁️ Pasar música de mi PC a Drive y liberar espacio
-        </button>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="sp-btn-subtle" id="btnOpenOfflineFolderFromCache">📂 Carpeta Offline</button>
+          <button type="button" class="sp-btn-subtle" id="btnClearStreamCache">🧹 Limpiar caché</button>
+        </div>
       </div>
 
       <div class="modal-actions">
-        <button type="button" class="sp-btn-subtle" id="btnCloseDriveModal">Cancelar</button>
-        <button type="button" class="sp-btn-green" id="btnSaveDriveSettings">Guardar preferencia</button>
+        <button type="button" class="sp-btn-green" id="btnCloseCacheModal">Listo</button>
       </div>
     </div>
   </div>
@@ -903,11 +800,13 @@
       </svg>
       <span>Mostrar en carpeta</span>
     </button>
-    <button class="sp-ctx-item" id="ctxActionDrive">
+    <button class="sp-ctx-item" id="ctxActionOffline">
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
       </svg>
-      <span id="ctxActionDriveText">Mover a Google Drive</span>
+      <span id="ctxActionOfflineText">Descargar offline</span>
     </button>
     <div class="sp-ctx-divider"></div>
     <button class="sp-ctx-item danger" id="ctxActionDelete">

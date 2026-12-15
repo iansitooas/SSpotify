@@ -26,18 +26,13 @@ contextBridge.exposeInMainWorld('soundVault', {
   openDownloadsFolder: () => ipcRenderer.invoke('folder:openDownloads'),
   showInExplorer: (filePath) => ipcRenderer.invoke('folder:showInExplorer', filePath),
   importLocalMp3s: () => ipcRenderer.invoke('folder:importLocalMp3s'),
-  saveDriveSettings: (data) => ipcRenderer.invoke('drive:saveSettings', data),
-  loginDriveWindow: () => ipcRenderer.invoke('drive:loginWindow'),
-  logoutDrive: () => ipcRenderer.invoke('drive:logout'),
-  pickDriveFolder: () => ipcRenderer.invoke('drive:pickFolder'),
-  openOrganizedDriveFolder: () => ipcRenderer.invoke('drive:openOrganizedFolder'),
-  openDriveAuthHelper: () => ipcRenderer.invoke('drive:openAuthHelper'),
-  getStorageStats: () => ipcRenderer.invoke('drive:getStorageStats'),
-  resolveDriveStreamUrl: (track, opts) => ipcRenderer.invoke('drive:resolveStreamUrl', track, opts),
+  resolveStreamUrl: (track, opts) => ipcRenderer.invoke('stream:resolve', track, opts),
+  getCacheStats: () => ipcRenderer.invoke('cache:getStats'),
+  setCacheLimit: (limitMb) => ipcRenderer.invoke('cache:setLimit', limitMb),
+  clearStreamCache: () => ipcRenderer.invoke('cache:clear'),
+  addStreamTrackToPlaylist: (data) => ipcRenderer.invoke('playlist:addStreamTrack', data),
   getRecommendations: (data) => ipcRenderer.invoke('recommend:get', data),
   fetchLyrics: (data) => ipcRenderer.invoke('lyrics:fetch', data),
-  freeLocalSpace: (data) => ipcRenderer.invoke('drive:freeLocalSpace', data),
-  syncDualMode: (data) => ipcRenderer.invoke('drive:syncDualMode', data),
   onDownloadProgress: (callback) => {
     const handler = (_event, data) => callback(data);
     ipcRenderer.on('download:progress', handler);
