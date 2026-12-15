@@ -15,6 +15,11 @@
     getLibrary: () => invoke('library_get'),
     setTitleBarOverlay: () => Promise.resolve({ ok: true }),
     analyzeSource: (query) => invoke('source_analyze', { query }),
+    getArtistTracks: (artist) =>
+      invoke('artist_get_tracks', {
+        name: artist?.name || '',
+        browseId: artist?.browseId || ''
+      }),
     startDownload: (payload) =>
       invoke('download_start', {
         items: payload?.items || [],

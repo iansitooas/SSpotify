@@ -4055,3 +4055,140 @@ body {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
 }
+
+/* Logo SSpotify en sidebar que combina automáticamente con el color del tema */
+.sspotify-brand-svg {
+  color: var(--sp-accent);
+  filter: drop-shadow(0 0 7px rgba(var(--sp-accent-rgb), 0.42));
+  transition: color 0.2s ease, filter 0.2s ease, transform 0.15s ease;
+}
+
+.liner-brand-btn:hover .sspotify-brand-svg {
+  filter: drop-shadow(0 0 11px rgba(var(--sp-accent-rgb), 0.68));
+  transform: scale(1.06);
+}
+
+/* Banner de Artista (Playlist completa del artista en búsqueda) */
+.liner-artist-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(var(--sp-accent-rgb), 0.14) 0%, rgba(255, 255, 255, 0.03) 65%);
+  border: 1px solid rgba(var(--sp-accent-rgb), 0.24);
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.14s ease;
+}
+
+.liner-artist-banner:hover {
+  border-color: rgba(var(--sp-accent-rgb), 0.48);
+  background: linear-gradient(135deg, rgba(var(--sp-accent-rgb), 0.2) 0%, rgba(255, 255, 255, 0.05) 65%);
+}
+
+.liner-artist-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.liner-artist-avatar {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 2px solid rgba(var(--sp-accent-rgb), 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.liner-artist-avatar-ph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--sp-accent-rgb), 0.18);
+  color: var(--sp-accent);
+  font-size: 26px;
+}
+
+.liner-artist-meta {
+  min-width: 0;
+}
+
+.liner-artist-pill {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--sp-accent);
+  margin-bottom: 4px;
+}
+
+.liner-artist-name {
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.15;
+  margin: 0 0 4px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.liner-artist-sub {
+  font-size: 12.5px;
+  color: rgba(255, 255, 255, 0.65);
+  margin: 0;
+}
+
+.liner-artist-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.liner-artist-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: none;
+  background: var(--sp-accent);
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.14s ease;
+}
+
+.liner-artist-play-btn:hover {
+  transform: scale(1.03);
+  opacity: 0.94;
+}
+
+.liner-artist-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.liner-artist-open-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.28);
+}

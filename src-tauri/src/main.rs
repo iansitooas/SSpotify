@@ -18,14 +18,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use streaming::{
-    search_yt_music_innertube, start_proxy_server, NowPlayingState, ProxySharedState, PROXY_PORT,
+    get_yt_music_artist_tracks, search_yt_music_artist, search_yt_music_innertube,
+    start_proxy_server, NowPlayingState, ProxySharedState, PROXY_PORT,
 };
 use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.0.1";
+const APP_VERSION: &str = "2.0.2";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -577,7 +578,10 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
         return Ok(json!({ "ok": false, "error": "Código SSP-PL inválido" }));
     }
 
-    let items = search_yt_music_innertube(&ctx.proxy.http, trimmed, 15).await;
+    let (items, artist_match) = tokio::join!(
+        search_yt_music_innertube(&ctx.proxy.http, trimmed, 15),
+        search_yt_music_artist(&ctx.proxy.http, trimmed)
+    );
     // Pre-resolver en segundo plano los 2 primeros resultados para reproducción instantánea (0ms)
     for item in items.iter().take(2) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
@@ -589,6 +593,31 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
         "data": {
             "sourceType": "search",
             "collectionTitle": format!("Resultados para \"{}\"", trimmed),
+            "artist": artist_match,
+            "items": items
+        }
+    }))
+}
+
+#[tauri::command]
+async fn artist_get_tracks(
+    ctx: State<'_, Arc<AppCtx>>,
+    name: String,
+    browse_id: Option<String>,
+) -> Result<Value, String> {
+    let bid = browse_id.unwrap_or_default();
+    let items = get_yt_music_artist_tracks(&ctx.proxy.http, &name, &bid, 40).await;
+    for item in items.iter().take(2) {
+        if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
+            ctx.proxy.prefetch_stream_url(vid.to_string());
+        }
+    }
+    Ok(json!({
+        "ok": true,
+        "data": {
+            "sourceType": "artist-playlist",
+            "collectionTitle": format!("Lo mejor de {}", name),
+            "targetPlaylistCleanName": name,
             "items": items
         }
     }))
@@ -1340,6 +1369,7 @@ fn main() {
             track_delete,
             profile_update,
             source_analyze,
+            artist_get_tracks,
             stream_resolve,
             download_start,
             download_cancel,

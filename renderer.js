@@ -2386,7 +2386,7 @@ async function handleAnalyze() {
     return;
   }
 
-  const { collectionTitle, items, sourceType, targetPlaylistCleanName } = res.data;
+  const { collectionTitle, items, sourceType, targetPlaylistCleanName, artist } = res.data;
   const uniqueSelectedSoFar = [];
   analyzedItems = items.map((item) => {
     const alreadySaved = Boolean(findMatchingLocalTrack(item));
@@ -2400,6 +2400,7 @@ async function handleAnalyze() {
   analyzedResultsSection.classList.remove('hidden');
   analyzedCollectionTitle.textContent = collectionTitle;
   analyzedCountText.textContent = `${analyzedItems.length} canciones encontradas`;
+  renderArtistPlaylistBanner(artist || null);
 
   const isCollectionSource =
     sourceType.includes('playlist') ||
@@ -2418,6 +2419,143 @@ async function handleAnalyze() {
   }
 
   renderAnalyzedItems(isCollectionSource);
+}
+
+function renderArtistPlaylistBanner(artist) {
+  const banner = document.getElementById('artistPlaylistBanner');
+  if (!banner) return;
+  if (!artist || !artist.name || !window.soundVault?.getArtistTracks) {
+    banner.classList.add('hidden');
+    banner.innerHTML = '';
+    return;
+  }
+  banner.classList.remove('hidden');
+  banner.innerHTML = `
+    <div class="liner-artist-banner-left">
+      ${
+        artist.thumbnail
+          ? `<img class="liner-artist-avatar" src="${artist.thumbnail}" loading="lazy" decoding="async" alt="" />`
+          : `<div class="liner-artist-avatar liner-artist-avatar-ph">♫</div>`
+      }
+      <div class="liner-artist-meta">
+        <span class="liner-artist-pill">ARTISTA • PLAYLIST COMPLETA</span>
+        <h3 class="liner-artist-name">${artist.name}</h3>
+        <p class="liner-artist-sub">${artist.subscribers || 'Todas sus canciones en una playlist'}</p>
+      </div>
+    </div>
+    <div class="liner-artist-actions">
+      <button type="button" class="liner-artist-play-btn" id="btnArtistPlayAll">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+        <span>Reproducir todo</span>
+      </button>
+      <button type="button" class="liner-artist-open-btn" id="btnArtistOpenPlaylist">
+        <span>Ver todas las canciones</span>
+      </button>
+    </div>
+  `;
+
+  banner.querySelector('#btnArtistPlayAll')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openArtistPlaylist(artist, true);
+  });
+  banner.querySelector('#btnArtistOpenPlaylist')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openArtistPlaylist(artist, false);
+  });
+  banner.onclick = () => openArtistPlaylist(artist, false);
+}
+
+async function openArtistPlaylist(artist, autoPlay = false) {
+  if (!artist || !window.soundVault?.getArtistTracks) return;
+  showToast(`Cargando canciones de ${artist.name}...`);
+  const res = await window.soundVault.getArtistTracks(artist);
+  if (!res?.ok || !res?.data?.items?.length) {
+    showToast(`No se pudieron cargar las canciones de ${artist.name}`);
+    return;
+  }
+
+  const { collectionTitle, items, targetPlaylistCleanName } = res.data;
+  analyzedItems = items.map((item) => ({ ...item, selected: true }));
+
+  analyzedCollectionTitle.textContent = collectionTitle;
+  analyzedCountText.textContent = `${analyzedItems.length} canciones de ${artist.name}`;
+
+  const banner = document.getElementById('artistPlaylistBanner');
+  if (banner) {
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div class="liner-artist-banner-left">
+        ${
+          artist.thumbnail
+            ? `<img class="liner-artist-avatar" src="${artist.thumbnail}" loading="lazy" decoding="async" alt="" />`
+            : `<div class="liner-artist-avatar liner-artist-avatar-ph">♫</div>`
+        }
+        <div class="liner-artist-meta">
+          <span class="liner-artist-pill">PLAYLIST DEL ARTISTA</span>
+          <h3 class="liner-artist-name">${artist.name}</h3>
+          <p class="liner-artist-sub">${analyzedItems.length} canciones listas para reproducir en streaming</p>
+        </div>
+      </div>
+      <div class="liner-artist-actions">
+        <button type="button" class="liner-artist-play-btn" id="btnArtistPlaylistPlay">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+          <span>Reproducir todo</span>
+        </button>
+        <button type="button" class="liner-artist-open-btn" id="btnArtistSavePlaylist">
+          <span>+ Guardar como playlist</span>
+        </button>
+      </div>
+    `;
+
+    const playArtistQueue = () => {
+      const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+      if (!streamQueue.length) return;
+      queue = streamQueue;
+      currentIndex = 0;
+      playCurrentTrack();
+      showToast(`▶ Reproduciendo playlist de ${artist.name} (${streamQueue.length} temas)`);
+    };
+
+    banner.querySelector('#btnArtistPlaylistPlay')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      playArtistQueue();
+    });
+
+    banner.querySelector('#btnArtistSavePlaylist')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const plName = targetPlaylistCleanName || artist.name;
+      library = await window.soundVault.createPlaylist({
+        name: plName,
+        description: `Lo mejor de ${artist.name}`,
+        coverPath: ''
+      });
+      const created = (library.playlists || [])[library.playlists.length - 1];
+      if (created) {
+        for (const it of analyzedItems) {
+          const st = buildStreamTrackFromSearchItem(it);
+          library = await window.soundVault.addStreamTrackToPlaylist({
+            playlistId: created.id,
+            track: st
+          });
+        }
+        renderSidebarPlaylists();
+        showToast(`✓ Playlist "${plName}" guardada (${analyzedItems.length} temas)`);
+      }
+    });
+    banner.onclick = null;
+  }
+
+  const searchBatchBar = document.getElementById('searchBatchBar');
+  if (searchBatchBar) searchBatchBar.classList.add('hidden');
+
+  renderAnalyzedItems(false);
+
+  if (autoPlay && analyzedItems.length) {
+    const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+    queue = streamQueue;
+    currentIndex = 0;
+    playCurrentTrack();
+  }
 }
 
 function buildStreamTrackFromSearchItem(item) {

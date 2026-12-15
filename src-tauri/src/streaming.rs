@@ -470,6 +470,348 @@ pub async fn search_yt_music_innertube(
     items
 }
 
+pub async fn search_yt_music_artist(client: &reqwest::Client, query: &str) -> Option<Value> {
+    let q_clean = query.trim();
+    if q_clean.len() < 2 {
+        return None;
+    }
+    let body = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20241120.01.00",
+                "hl": "es",
+                "gl": "AR"
+            }
+        },
+        "query": q_clean,
+        "params": "EgWKAQIgAWoMEAMQBBAJEAoQBRAV"
+    });
+
+    let resp = client
+        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("User-Agent", CHROME_UA)
+        .header("Origin", "https://music.youtube.com")
+        .timeout(std::time::Duration::from_secs(5))
+        .json(&body)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let data: Value = resp.json().await.ok()?;
+
+    fn find_first_artist(node: &Value) -> Option<Value> {
+        if let Some(obj) = node.as_object() {
+            if let Some(r) = obj.get("musicResponsiveListItemRenderer") {
+                let browse_id = r
+                    .pointer("/navigationEndpoint/browseEndpoint/browseId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if browse_id.starts_with("UC") {
+                    let mut cols: Vec<String> = Vec::new();
+                    if let Some(fc) = r.get("flexColumns").and_then(|v| v.as_array()) {
+                        for c in fc {
+                            if let Some(runs) = c
+                                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                                .and_then(|v| v.as_array())
+                            {
+                                let s: String = runs
+                                    .iter()
+                                    .filter_map(|x| x.get("text").and_then(|t| t.as_str()))
+                                    .collect();
+                                let t = s.trim().to_string();
+                                if !t.is_empty() {
+                                    cols.push(t);
+                                }
+                            }
+                        }
+                    }
+                    let name = cols.first().cloned().unwrap_or_default();
+                    if !name.is_empty() {
+                        let sub = cols.get(1).cloned().unwrap_or_default();
+                        let mut thumb = r
+                            .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                            .and_then(|v| v.as_array())
+                            .and_then(|arr| arr.last())
+                            .and_then(|t| t.get("url"))
+                            .and_then(|u| u.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if let Some(pos) = thumb.find("=w") {
+                            thumb = format!("{}=w544-h544-l90-rj", &thumb[..pos]);
+                        }
+                        return Some(json!({
+                            "name": name,
+                            "browseId": browse_id,
+                            "subscribers": sub,
+                            "thumbnail": thumb
+                        }));
+                    }
+                }
+            }
+            for v in obj.values() {
+                if let Some(found) = find_first_artist(v) {
+                    return Some(found);
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for v in arr {
+                if let Some(found) = find_first_artist(v) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+
+    let artist = find_first_artist(&data)?;
+    let artist_name = artist
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let q_lower = q_clean.to_lowercase();
+
+    // Mostrar banner de artista cuando la búsqueda coincide con el nombre del artista
+    let matches_artist = artist_name == q_lower
+        || artist_name.contains(&q_lower)
+        || q_lower.contains(&artist_name)
+        || q_lower
+            .split_whitespace()
+            .filter(|w| w.len() >= 3)
+            .any(|w| artist_name.contains(w));
+
+    if matches_artist {
+        Some(artist)
+    } else {
+        None
+    }
+}
+
+pub async fn get_yt_music_artist_tracks(
+    client: &reqwest::Client,
+    artist_name: &str,
+    browse_id: &str,
+    limit: usize,
+) -> Vec<Value> {
+    let mut items: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    fn walk_tracks(
+        node: &Value,
+        default_artist: &str,
+        limit: usize,
+        seen: &mut HashSet<String>,
+        items: &mut Vec<Value>,
+    ) {
+        if items.len() >= limit {
+            return;
+        }
+        if let Some(obj) = node.as_object() {
+            if let Some(r) = obj.get("musicResponsiveListItemRenderer") {
+                let vid = r
+                    .pointer("/playlistItemData/videoId")
+                    .or_else(|| r.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !vid.is_empty() && seen.insert(vid.to_string()) {
+                    let mut cols: Vec<String> = Vec::new();
+                    if let Some(fc) = r.get("flexColumns").and_then(|v| v.as_array()) {
+                        for c in fc {
+                            if let Some(runs) = c
+                                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                                .and_then(|v| v.as_array())
+                            {
+                                let s: String = runs
+                                    .iter()
+                                    .filter_map(|x| x.get("text").and_then(|t| t.as_str()))
+                                    .collect();
+                                let t = s.trim().to_string();
+                                if !t.is_empty() {
+                                    cols.push(t);
+                                }
+                            }
+                        }
+                    }
+                    let title = cols.first().cloned().unwrap_or_default();
+                    if !title.is_empty() {
+                        let sub = cols.get(1).cloned().unwrap_or_default();
+                        let mut duration = 0u64;
+                        let mut artist = String::new();
+                        for part in sub.split('•').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                            let sec = parse_duration_to_sec(part);
+                            if sec > 0 {
+                                duration = sec;
+                            } else if artist.is_empty()
+                                && !part.to_lowercase().contains("reproducciones")
+                                && !part.to_lowercase().contains("plays")
+                            {
+                                artist = part.to_string();
+                            }
+                        }
+                        if artist.is_empty() {
+                            artist = default_artist.to_string();
+                        }
+                        let mut thumb = r
+                            .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                            .and_then(|v| v.as_array())
+                            .and_then(|arr| arr.last())
+                            .and_then(|t| t.get("url"))
+                            .and_then(|u| u.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        if let Some(pos) = thumb.find("=w") {
+                            thumb = format!("{}=w544-h544-l90-rj", &thumb[..pos]);
+                        }
+                        if thumb.is_empty() {
+                            thumb = format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid);
+                        }
+                        items.push(json!({
+                            "videoId": vid,
+                            "title": title,
+                            "artist": artist,
+                            "duration": duration,
+                            "thumbnail": thumb,
+                            "url": format!("https://www.youtube.com/watch?v={}", vid)
+                        }));
+                    }
+                }
+                return;
+            }
+            for v in obj.values() {
+                walk_tracks(v, default_artist, limit, seen, items);
+                if items.len() >= limit {
+                    break;
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for v in arr {
+                walk_tracks(v, default_artist, limit, seen, items);
+                if items.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+
+    // 1. Consultar página oficial del artista en YouTube Music (browseId) para sacar sus temas principales + playlist de canciones
+    if !browse_id.is_empty() {
+        let body = json!({
+            "context": {
+                "client": {
+                    "clientName": "WEB_REMIX",
+                    "clientVersion": "1.20241120.01.00",
+                    "hl": "es",
+                    "gl": "AR"
+                }
+            },
+            "browseId": browse_id
+        });
+        if let Ok(resp) = client
+            .post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+            .header("User-Agent", CHROME_UA)
+            .header("Origin", "https://music.youtube.com")
+            .timeout(std::time::Duration::from_secs(7))
+            .json(&body)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(data) = resp.json::<Value>().await {
+                    // Buscar si el artista tiene un browseId dedicado a "Todas las canciones" (VLOLAK... / MPAD...)
+                    fn find_songs_browse_id(node: &Value) -> Option<String> {
+                        if let Some(obj) = node.as_object() {
+                            if let Some(shelf) = obj.get("musicShelfRenderer") {
+                                if let Some(bid) = shelf
+                                    .pointer("/bottomEndpoint/browseEndpoint/browseId")
+                                    .and_then(|v| v.as_str())
+                                {
+                                    if !bid.is_empty() {
+                                        return Some(bid.to_string());
+                                    }
+                                }
+                            }
+                            for v in obj.values() {
+                                if let Some(found) = find_songs_browse_id(v) {
+                                    return Some(found);
+                                }
+                            }
+                        } else if let Some(arr) = node.as_array() {
+                            for v in arr {
+                                if let Some(found) = find_songs_browse_id(v) {
+                                    return Some(found);
+                                }
+                            }
+                        }
+                        None
+                    }
+
+                    if let Some(songs_bid) = find_songs_browse_id(&data) {
+                        let sbody = json!({
+                            "context": {
+                                "client": {
+                                    "clientName": "WEB_REMIX",
+                                    "clientVersion": "1.20241120.01.00",
+                                    "hl": "es",
+                                    "gl": "AR"
+                                }
+                            },
+                            "browseId": songs_bid
+                        });
+                        if let Ok(sresp) = client
+                            .post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+                            .header("User-Agent", CHROME_UA)
+                            .header("Origin", "https://music.youtube.com")
+                            .timeout(std::time::Duration::from_secs(7))
+                            .json(&sbody)
+                            .send()
+                            .await
+                        {
+                            if sresp.status().is_success() {
+                                if let Ok(sdata) = sresp.json::<Value>().await {
+                                    walk_tracks(&sdata, artist_name, limit, &mut seen, &mut items);
+                                }
+                            }
+                        }
+                    }
+
+                    // También recoger canciones listadas directamente en la página principal del artista
+                    if items.len() < limit {
+                        walk_tracks(&data, artist_name, limit, &mut seen, &mut items);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Completar hasta `limit` canciones buscando temas del artista en YouTube Music si faltan
+    if items.len() < 15 && !artist_name.trim().is_empty() {
+        let extra = search_yt_music_innertube(client, artist_name, limit).await;
+        let target_lower = artist_name.to_lowercase();
+        for it in extra {
+            if items.len() >= limit {
+                break;
+            }
+            let vid = it.get("videoId").and_then(|v| v.as_str()).unwrap_or("");
+            let it_artist = it
+                .get("artist")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if !vid.is_empty()
+                && (it_artist.contains(&target_lower) || target_lower.contains(&it_artist))
+                && seen.insert(vid.to_string())
+            {
+                items.push(it);
+            }
+        }
+    }
+
+    items
+}
+
 #[derive(Deserialize)]
 struct StreamQuery {
     refresh: Option<String>,
