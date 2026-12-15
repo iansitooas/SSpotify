@@ -1,65 +1,12 @@
 {
-  "name": "sspotify-desktop",
+  "name": "sspotify",
   "version": "2.0.0",
-  "description": "SSpotify — Reproductor de música en streaming estilo Liner (Tauri + Rust)",
+  "description": "SSpotify — Reproductor de música en streaming estilo Liner (Tauri v2 + Rust)",
   "author": "SSpotify",
-  "main": "main.js",
   "scripts": {
     "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1",
     "deps": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -DepsOnly",
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -Build",
-    "start": "src-tauri\\target\\release\\sspotify.exe",
-    "start:electron": "electron ."
-  },
-  "devDependencies": {
-    "electron": "^35.0.0"
-  },
-  "build": {
-    "appId": "com.sspotify.desktop",
-    "productName": "SSpotify",
-    "directories": {
-      "output": "dist-win"
-    },
-    "files": [
-      "main.js",
-      "preload.js",
-      "index.html",
-      "renderer.js",
-      "styles.css",
-      "manifest.json",
-      "mobile.html",
-      "package.json",
-      "assets/**/*"
-    ],
-    "extraResources": [
-      {
-        "from": "bin",
-        "to": "bin",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "assets",
-        "to": "assets",
-        "filter": ["**/*"]
-      }
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": ["x64"]
-        }
-      ],
-      "icon": "assets/icon.ico"
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "runAfterFinish": true,
-      "artifactName": "SSpotify-Setup.exe"
-    }
+    "start": "src-tauri\\target\\release\\sspotify.exe"
   }
 }

@@ -65,21 +65,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String DEFAULT_VERSION = "2.0.0";
     private static final double TARGET_DBFS = -16.0;
     private static final String PREFS_NAME = "SSpotifyOta";
-    private static final String DRIVE_PREFS_NAME = "SSpotifyDriveAuth";
     private static final String KEY_OTA_VERSION = "current_ota_version";
     private static final String GITHUB_PKG_URL = "https://iansitooas.github.io/SSpotify-App/ota/version.json";
     private static final String GITHUB_INDEX_URL = "https://iansitooas.github.io/SSpotify-App/ota/mobile.html";
-
-    // Google Drive OAuth 2.0 Oficial
-    private static final String GOOGLE_CLIENT_ID = "202264815644.apps.googleusercontent.com";
-    private static final String GOOGLE_CLIENT_SECRET = "X4Z3ca8xfWDb1Voo-F9a7ZxJ";
-    private static final String GOOGLE_REDIRECT_URI = "http://127.0.0.1:53218/";
-    private static final String KEY_DRIVE_EMAIL = "drive_verified_email";
-    private static final String KEY_DRIVE_TOKEN = "drive_access_token";
-    private static final String KEY_DRIVE_REFRESH_TOKEN = "drive_refresh_token";
-    private static final String KEY_DRIVE_TOKEN_EXPIRY = "drive_token_expiry";
-    private static final String KEY_STORAGE_MODE = "drive_storage_mode";
-    private static final String KEY_DRIVE_FOLDER_ID = "drive_folder_id";
 
     private WebView webView;
     private ScheduledExecutorService otaScheduler;
@@ -114,73 +102,6 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private SharedPreferences getDrivePrefs() {
-        SharedPreferences drivePrefs = getSharedPreferences(DRIVE_PREFS_NAME, MODE_PRIVATE);
-        if (!drivePrefs.contains(KEY_DRIVE_EMAIL)) {
-            SharedPreferences legacy = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-            String legacyEmail = legacy.getString(KEY_DRIVE_EMAIL, "");
-            String legacyToken = legacy.getString(KEY_DRIVE_TOKEN, "");
-            if (!legacyEmail.isEmpty()) {
-                drivePrefs.edit()
-                        .putString(KEY_DRIVE_EMAIL, legacyEmail)
-                        .putString(KEY_DRIVE_TOKEN, legacyToken)
-                        .apply();
-            }
-        }
-        return drivePrefs;
-    }
-
-    private synchronized String refreshGoogleAccessTokenNative() {
-        SharedPreferences prefs = getDrivePrefs();
-        String refreshToken = prefs.getString(KEY_DRIVE_REFRESH_TOKEN, "");
-        if (refreshToken.isEmpty()) return "";
-
-        try {
-            URL tokenUrl = new URL("https://oauth2.googleapis.com/token");
-            HttpURLConnection conn = (HttpURLConnection) tokenUrl.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setDoOutput(true);
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(8000);
-            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-
-            String body = "client_id=" + Uri.encode(GOOGLE_CLIENT_ID)
-                    + "&client_secret=" + Uri.encode(GOOGLE_CLIENT_SECRET)
-                    + "&refresh_token=" + Uri.encode(refreshToken)
-                    + "&grant_type=refresh_token";
-
-            OutputStream os = conn.getOutputStream();
-            os.write(body.getBytes(StandardCharsets.UTF_8));
-            os.flush();
-            os.close();
-
-            if (conn.getResponseCode() == 200) {
-                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                StringBuilder resp = new StringBuilder();
-                String line;
-                while ((line = br.readLine()) != null) resp.append(line);
-                br.close();
-
-                JSONObject json = new JSONObject(resp.toString());
-                String newAccess = json.optString("access_token", "");
-                if (!newAccess.isEmpty()) {
-                    long expiresIn = json.optLong("expires_in", 3500L);
-                    long expiryMs = System.currentTimeMillis() + Math.max(60L, expiresIn - 90L) * 1000L;
-                    SharedPreferences.Editor ed = prefs.edit()
-                            .putString(KEY_DRIVE_TOKEN, newAccess)
-                            .putLong(KEY_DRIVE_TOKEN_EXPIRY, expiryMs);
-                    String newRefresh = json.optString("refresh_token", "");
-                    if (!newRefresh.isEmpty()) {
-                        ed.putString(KEY_DRIVE_REFRESH_TOKEN, newRefresh);
-                    }
-                    ed.apply();
-                    return newAccess;
-                }
-            }
-        } catch (Exception ignored) {}
-        return "";
-    }
-
     public class SSpotifyNativeBridge {
         @JavascriptInterface
         public void checkForUpdates() {
@@ -206,73 +127,6 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void installPendingApkUpdate() {
             runOnUiThread(() -> installDownloadedApk());
-        }
-
-        @JavascriptInterface
-        public void loginGoogleDrive() {
-            runOnUiThread(() -> startGoogleOAuth());
-        }
-
-        @JavascriptInterface
-        public void disconnectGoogleDrive() {
-            getDrivePrefs().edit()
-                    .remove(KEY_DRIVE_EMAIL)
-                    .remove(KEY_DRIVE_TOKEN)
-                    .remove(KEY_DRIVE_REFRESH_TOKEN)
-                    .remove(KEY_DRIVE_TOKEN_EXPIRY)
-                    .remove(KEY_DRIVE_FOLDER_ID)
-                    .putString(KEY_STORAGE_MODE, "local")
-                    .apply();
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .remove(KEY_DRIVE_EMAIL)
-                    .remove(KEY_DRIVE_TOKEN)
-                    .apply();
-        }
-
-        @JavascriptInterface
-        public String getGoogleDriveAccount() {
-            return getDrivePrefs().getString(KEY_DRIVE_EMAIL, "");
-        }
-
-        @JavascriptInterface
-        public String getGoogleDriveToken() {
-            SharedPreferences prefs = getDrivePrefs();
-            String token = prefs.getString(KEY_DRIVE_TOKEN, "");
-            long expiry = prefs.getLong(KEY_DRIVE_TOKEN_EXPIRY, 0L);
-            String refresh = prefs.getString(KEY_DRIVE_REFRESH_TOKEN, "");
-            if (!refresh.isEmpty() && (token.isEmpty() || System.currentTimeMillis() >= expiry)) {
-                String refreshed = refreshGoogleAccessTokenNative();
-                if (!refreshed.isEmpty()) return refreshed;
-            }
-            return token;
-        }
-
-        @JavascriptInterface
-        public String refreshGoogleDriveToken() {
-            String refreshed = refreshGoogleAccessTokenNative();
-            return refreshed.isEmpty() ? getDrivePrefs().getString(KEY_DRIVE_TOKEN, "") : refreshed;
-        }
-
-        @JavascriptInterface
-        public String getStorageMode() {
-            return getDrivePrefs().getString(KEY_STORAGE_MODE, "");
-        }
-
-        @JavascriptInterface
-        public void setStorageMode(String mode) {
-            if (mode == null || mode.isEmpty()) return;
-            getDrivePrefs().edit().putString(KEY_STORAGE_MODE, mode).apply();
-        }
-
-        @JavascriptInterface
-        public String getDriveFolderId() {
-            return getDrivePrefs().getString(KEY_DRIVE_FOLDER_ID, "");
-        }
-
-        @JavascriptInterface
-        public void setDriveFolderId(String folderId) {
-            if (folderId == null) return;
-            getDrivePrefs().edit().putString(KEY_DRIVE_FOLDER_ID, folderId).apply();
         }
 
         @JavascriptInterface
@@ -361,19 +215,9 @@ public class MainActivity extends AppCompatActivity {
                 try {
                     String cacheKey = (videoId != null && !videoId.isEmpty())
                             ? ("v:" + videoId)
-                            : ((driveFileId != null && !driveFileId.isEmpty())
-                                    ? ("d:" + driveFileId)
-                                    : ("q:" + (query == null ? "" : query.trim().toLowerCase())));
+                            : ("q:" + (query == null ? "" : query.trim().toLowerCase()));
 
                     File localFile = getExistingLocalCacheFile(cacheKey);
-
-                    if (localFile == null && driveFileId != null && !driveFileId.isEmpty()) {
-                        String bearer = getGoogleDriveToken();
-                        if (!bearer.isEmpty()) {
-                            String driveUrl = "https://www.googleapis.com/drive/v3/files/" + Uri.encode(driveFileId) + "?alt=media";
-                            localFile = downloadDirectUrlToCacheFile(driveUrl, cacheKey, bearer, true);
-                        }
-                    }
 
                     if (localFile == null) {
                         ResolvedAudio resolved = resolveOrGetCachedAudio(videoId, query);
@@ -545,7 +389,6 @@ public class MainActivity extends AppCompatActivity {
                     .putString(KEY_OTA_VERSION, DEFAULT_VERSION)
                     .apply();
         }
-        getDrivePrefs();
 
         try {
             CookieManager cm = CookieManager.getInstance();
@@ -577,30 +420,8 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setWebViewClient(new WebViewClientCompat() {
             @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                if (uri != null && uri.toString().startsWith("http://127.0.0.1:53218/")) {
-                    String code = uri.getQueryParameter("code");
-                    if (code != null && !code.isEmpty()) {
-                        processGoogleAuthCode(code);
-                    } else {
-                        loadAppUrl();
-                    }
-                    return true;
-                }
-                return false;
-            }
-
-            @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri != null && uri.toString().startsWith("http://127.0.0.1:53218/")) {
-                    String code = uri.getQueryParameter("code");
-                    if (code != null && !code.isEmpty()) {
-                        processGoogleAuthCode(code);
-                    }
-                    return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream("Autenticando con Google...".getBytes(StandardCharsets.UTF_8)));
-                }
                 if (uri != null && "appassets.androidplatform.net".equalsIgnoreCase(uri.getHost()) && "/full-audio".equals(uri.getPath())) {
                     return handleFullAudioRequest(uri, request.getRequestHeaders());
                 }
@@ -617,14 +438,10 @@ public class MainActivity extends AppCompatActivity {
         // Cargar versión en vivo si ya se actualizó OTA, o la empaquetada inicial
         loadAppUrl();
 
-        // Control de botón ATRÁS de Android (si está en Google Login, vuelve a la app)
+        // Control de botón ATRÁS de Android
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (webView.getUrl() != null && webView.getUrl().contains("accounts.google.com")) {
-                    loadAppUrl();
-                    return;
-                }
                 if (webView.canGoBack()) {
                     webView.goBack();
                 } else {
@@ -636,109 +453,6 @@ public class MainActivity extends AppCompatActivity {
 
         // Iniciar comprobador de actualizaciones automáticas en segundo plano (cada 4 minutos)
         startOtaScheduler();
-    }
-
-    private void startGoogleOAuth() {
-        String url = "https://accounts.google.com/o/oauth2/v2/auth"
-                + "?client_id=" + Uri.encode(GOOGLE_CLIENT_ID)
-                + "&redirect_uri=" + Uri.encode(GOOGLE_REDIRECT_URI)
-                + "&response_type=code"
-                + "&scope=" + Uri.encode("openid email profile https://www.googleapis.com/auth/drive.file")
-                + "&access_type=offline"
-                + "&prompt=" + Uri.encode("consent select_account");
-        webView.loadUrl(url);
-    }
-
-    private void processGoogleAuthCode(String code) {
-        new Thread(() -> {
-            try {
-                // 1. Intercambiar authorization_code por tokens en https://oauth2.googleapis.com/token
-                URL tokenUrl = new URL("https://oauth2.googleapis.com/token");
-                HttpURLConnection conn = (HttpURLConnection) tokenUrl.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-
-                String body = "client_id=" + Uri.encode(GOOGLE_CLIENT_ID)
-                        + "&client_secret=" + Uri.encode(GOOGLE_CLIENT_SECRET)
-                        + "&code=" + Uri.encode(code)
-                        + "&grant_type=authorization_code"
-                        + "&redirect_uri=" + Uri.encode(GOOGLE_REDIRECT_URI);
-
-                OutputStream os = conn.getOutputStream();
-                os.write(body.getBytes(StandardCharsets.UTF_8));
-                os.flush();
-                os.close();
-
-                if (conn.getResponseCode() == 200) {
-                    BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                    StringBuilder resp = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) resp.append(line);
-                    br.close();
-
-                    JSONObject json = new JSONObject(resp.toString());
-                    String accessToken = json.optString("access_token", "");
-                    String refreshToken = json.optString("refresh_token", "");
-                    long expiresIn = json.optLong("expires_in", 3500L);
-
-                    // 2. Obtener el correo verificado de Google desde el endpoint UserInfo
-                    URL uInfoUrl = new URL("https://www.googleapis.com/oauth2/v2/userinfo");
-                    HttpURLConnection uConn = (HttpURLConnection) uInfoUrl.openConnection();
-                    uConn.setRequestProperty("Authorization", "Bearer " + accessToken);
-
-                    if (uConn.getResponseCode() == 200) {
-                        BufferedReader uBr = new BufferedReader(new InputStreamReader(uConn.getInputStream(), StandardCharsets.UTF_8));
-                        StringBuilder uResp = new StringBuilder();
-                        while ((line = uBr.readLine()) != null) uResp.append(line);
-                        uBr.close();
-
-                        JSONObject uJson = new JSONObject(uResp.toString());
-                        String verifiedEmail = uJson.optString("email", "");
-
-                        if (!verifiedEmail.isEmpty()) {
-                            long expiryMs = System.currentTimeMillis() + Math.max(60L, expiresIn - 90L) * 1000L;
-                            SharedPreferences prefs = getDrivePrefs();
-                            String currentMode = prefs.getString(KEY_STORAGE_MODE, "drive");
-                            if (!"both".equals(currentMode)) currentMode = "drive";
-
-                            SharedPreferences.Editor ed = prefs.edit()
-                                    .putString(KEY_DRIVE_EMAIL, verifiedEmail)
-                                    .putString(KEY_DRIVE_TOKEN, accessToken)
-                                    .putLong(KEY_DRIVE_TOKEN_EXPIRY, expiryMs)
-                                    .putString(KEY_STORAGE_MODE, currentMode);
-                            if (!refreshToken.isEmpty()) {
-                                ed.putString(KEY_DRIVE_REFRESH_TOKEN, refreshToken);
-                            }
-                            ed.apply();
-
-                            try { CookieManager.getInstance().flush(); } catch (Exception ignored) {}
-
-                            runOnUiThread(() -> {
-                                loadAppUrl();
-                                webView.postDelayed(() -> {
-                                    webView.evaluateJavascript(
-                                            "if (window.onGoogleDriveAuthSuccess) { window.onGoogleDriveAuthSuccess('" + verifiedEmail + "'); }",
-                                            null
-                                    );
-                                }, 700);
-                            });
-                            return;
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-
-            runOnUiThread(() -> {
-                loadAppUrl();
-                webView.postDelayed(() -> {
-                    webView.evaluateJavascript(
-                            "if (window.showToast) { window.showToast('No se pudo verificar la cuenta de Google'); }",
-                            null
-                    );
-                }, 700);
-            });
-        }).start();
     }
 
     private void loadAppUrl() {
@@ -1323,14 +1037,6 @@ public class MainActivity extends AppCompatActivity {
                         conn.setConnectTimeout(15000);
                         conn.setReadTimeout(20000);
                         int code = conn.getResponseCode();
-                        if (code == 401 && allowBearerRefresh && attempt == 0) {
-                            String refreshed = refreshGoogleAccessTokenNative();
-                            if (!refreshed.isEmpty()) {
-                                token = refreshed;
-                                conn.disconnect();
-                                continue;
-                            }
-                        }
                         if (code >= 400) {
                             lastFullAudioError = "Download HTTP " + code;
                             return null;
