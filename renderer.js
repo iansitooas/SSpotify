@@ -918,7 +918,7 @@ let userVolumeGainNode = null;
 let visualizerDataArray = null;
 let loudnessTimeDomain = null;
 let loudnessTimerId = null;
-let isSmartVolumeEnabled = localStorage.getItem('sspotify_smart_volume') !== 'false';
+let isSmartVolumeEnabled = false;
 let currentMasterVolume = parseFloat(localStorage.getItem('sspotify_saved_volume') || '0.9');
 if (!Number.isFinite(currentMasterVolume) || currentMasterVolume < 0 || currentMasterVolume > 1) {
   currentMasterVolume = 0.9;
