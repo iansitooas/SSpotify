@@ -149,11 +149,11 @@ function applySurfaceTheme(surfaceMode, save = true) {
 
   // Sincronizar el color de la barra de título nativa de Windows (— □ ✕) con el tema
   const surfaceOverlayMap = {
-    default: '#0e0e11',
-    oled: '#040405',
+    default: '#0a0a0a',
+    oled: '#000000',
     midnight: '#090d16'
   };
-  const overlayColor = surfaceOverlayMap[surfaceMode] || '#0e0e11';
+  const overlayColor = surfaceOverlayMap[surfaceMode] || '#0a0a0a';
   window.soundVault?.setTitleBarOverlay?.({
     color: overlayColor,
     symbolColor: '#a8a8b3'
@@ -163,7 +163,7 @@ function applySurfaceTheme(surfaceMode, save = true) {
 }
 
 function initSavedTheme() {
-  const savedAccent = localStorage.getItem('sspotify_accent') || '#1ed760';
+  const savedAccent = localStorage.getItem('sspotify_accent') || '#dcf4ca';
   const savedSurface = localStorage.getItem('sspotify_surface') || 'default';
   applyAccentColor(savedAccent, false);
   applySurfaceTheme(savedSurface, false);
@@ -602,10 +602,10 @@ function renderTracksTable() {
 
   if (currentFilterPlaylistId) {
     const pl = library.playlists.find((p) => p.id === currentFilterPlaylistId);
-    currentViewTag.textContent = 'PLAYLIST OFFLINE';
+    currentViewTag.textContent = 'PLAYLIST';
     currentViewTitle.textContent = pl ? pl.name : 'Playlist';
     currentViewSubtitle.textContent =
-      pl?.description || `${pl ? pl.trackIds.length : 0} canciones listas para escuchar sin conexión`;
+      pl?.description || `${pl ? pl.trackIds.length : 0} canciones`;
 
     btnChangeHeroCover.classList.remove('hidden');
     btnShareCurrentPlaylist.classList.remove('hidden');
@@ -625,9 +625,9 @@ function renderTracksTable() {
       btnDeleteCurrentPlaylist.classList.add('hidden');
     }
   } else {
-    currentViewTag.textContent = 'BIBLIOTECA MP3 • OFFLINE';
+    currentViewTag.textContent = 'BIBLIOTECA';
     currentViewTitle.textContent = 'Todas las Canciones';
-    currentViewSubtitle.textContent = `${(library.tracks || []).length} canciones guardadas en tu equipo a 320kbps.`;
+    currentViewSubtitle.textContent = `${(library.tracks || []).length} canciones en tu biblioteca.`;
     heroPlaylistImg.classList.add('hidden');
     heroFallbackIcon.classList.remove('hidden');
     btnChangeHeroCover.classList.add('hidden');
@@ -637,6 +637,18 @@ function renderTracksTable() {
 
   const visible = getVisibleTracks();
   cachedVisibleTracks = visible;
+  const offlinePlBtn = document.getElementById('btnOfflineCurrentPlaylist');
+  if (offlinePlBtn) {
+    const allOffline = visible.length > 0 && visible.every((t) => Boolean(t.filePath));
+    offlinePlBtn.classList.toggle('hidden', visible.length === 0);
+    offlinePlBtn.classList.toggle('is-offline', allOffline);
+    offlinePlBtn.title = allOffline
+      ? 'Disponible offline'
+      : 'Descargar esta lista para escuchar offline';
+    offlinePlBtn.innerHTML = allOffline
+      ? `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
+      : `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"></path><polyline points="7 10 12 15 17 10"></polyline><path d="M5 20h14"></path></svg>`;
+  }
   tracksListEl.innerHTML = '';
 
   if (visible.length === 0) {
@@ -735,13 +747,10 @@ function renderTracksTable() {
       .join('');
 
     const isOffline = Boolean(track.filePath);
-    const storageBadge = isOffline
-      ? `<span class="track-storage-badge is-local" title="Descargada offline en tu PC (Funciona sin internet)">💾 Offline</span>`
-      : `<span class="track-storage-badge is-drive" title="Streaming instantáneo (con caché automática)">⚡ Streaming</span>`;
-
+    const storageBadge = '';
     const convertBtnHtml = isOffline
-      ? ''
-      : `<button class="row-icon-btn btn-make-local" title="Descargar offline (MP3)">💾</button>`;
+      ? `<button class="liner-mini-offline-btn is-offline" title="Disponible offline"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></button>`
+      : `<button class="liner-mini-offline-btn btn-make-local" title="Escuchar offline (descargar)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"></path><polyline points="7.5 10.5 12 15 16.5 10.5"></polyline><path d="M5 19.5h14"></path></svg></button>`;
 
     row.innerHTML = `
       <div class="track-num">${isPlayingThis ? '▶' : idx + 1}</div>
@@ -908,7 +917,6 @@ tracksListEl.addEventListener('change', async (e) => {
 
 function renderAll() {
   renderProfileUI();
-  renderCacheStatusUI();
   renderSidebarPlaylists();
   renderTracksTable();
   updateFavButtonState();
@@ -2458,7 +2466,7 @@ function renderAnalyzedItems() {
     <div class="sp-top-sub">
       <span>${top.artist}</span>
       ${top.duration ? `<span>• ${formatDuration(top.duration)}</span>` : ''}
-      <span class="sp-top-pill">${topOffline ? '💾 Offline' : '⚡ Streaming'}</span>
+      <span class="sp-top-pill">${topOffline ? 'Offline' : 'Canción'}</span>
     </div>
     <button class="sp-top-play-fab" title="Reproducir ahora">
       <svg viewBox="0 0 24 24" fill="currentColor">
@@ -2506,9 +2514,12 @@ function renderAnalyzedItems() {
       </div>
       <div class="analyzed-item-right">
         ${item.duration ? `<span class="analyzed-duration">${formatDuration(item.duration)}</span>` : ''}
-        ${isOfflineSaved ? `<button class="quick-single-del-btn" title="Eliminar descarga offline">🗑️</button>` : ''}
-        <button class="quick-single-dl-btn ${isOfflineSaved ? 'saved' : ''}" title="${isOfflineSaved ? 'Ya descargada offline' : 'Descargar MP3 para escuchar sin internet'}">
-          ${isOfflineSaved ? '▶ Offline' : '↓ Offline'}
+        <button class="liner-mini-offline-btn quick-single-dl-btn ${isOfflineSaved ? 'is-offline saved' : ''}" title="${isOfflineSaved ? 'Disponible offline' : 'Escuchar offline (descargar)'}">
+          ${
+            isOfflineSaved
+              ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`
+              : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"></path><polyline points="7.5 10.5 12 15 16.5 10.5"></polyline><path d="M5 19.5h14"></path></svg>`
+          }
         </button>
       </div>
     `;
@@ -2746,84 +2757,25 @@ document.getElementById('btnImportLocal').addEventListener('click', async () => 
   showToast('Archivos MP3 locales importados');
 });
 
-// ==================== STREAMING, CACHÉ AUTOMÁTICA LRU Y DESCARGAS OFFLINE ====================
-const modalCache = document.getElementById('modalCache');
-const btnOpenCacheModal = document.getElementById('btnOpenCacheModal');
-const cacheTopBtnLabel = document.getElementById('cacheTopBtnLabel');
-const cacheLimitSelect = document.getElementById('cacheLimitSelect');
-
-function renderCacheStatusUI() {
-  const limitMb = Number(library.settings?.cacheLimitMb) || 3072;
-  const limitGb = (limitMb / 1024).toFixed(limitMb % 1024 === 0 ? 0 : 1);
-  if (cacheTopBtnLabel) {
-    cacheTopBtnLabel.textContent = `⚡ Streaming (${limitGb} GB)`;
+// ==================== MINI DESCARGA OFFLINE DE PLAYLIST ====================
+document.getElementById('btnOfflineCurrentPlaylist')?.addEventListener('click', () => {
+  const visible = getVisibleTracks();
+  const missing = visible.filter((t) => !t.filePath);
+  if (!missing.length) {
+    showToast('✓ Toda esta lista ya está disponible offline.');
+    return;
   }
-  if (cacheLimitSelect) {
-    cacheLimitSelect.value = String(limitMb);
-  }
-}
-
-async function refreshCacheStatsInModal() {
-  try {
-    if (window.soundVault?.getCacheStats) {
-      const stats = await window.soundVault.getCacheStats();
-      if (stats) {
-        const statCacheMB = document.getElementById('statCacheMB');
-        const statCacheCount = document.getElementById('statCacheCount');
-        const statOfflineTracks = document.getElementById('statOfflineTracks');
-        const statOfflineMB = document.getElementById('statOfflineMB');
-        if (statCacheMB) statCacheMB.textContent = `${stats.cacheMB} MB`;
-        if (statCacheCount) statCacheCount.textContent = String(stats.cacheCount);
-        if (statOfflineTracks) statOfflineTracks.textContent = String(stats.offlineCount);
-        if (statOfflineMB) statOfflineMB.textContent = `${stats.offlineMB} MB`;
-        if (cacheLimitSelect && stats.cacheLimitMb) {
-          cacheLimitSelect.value = String(stats.cacheLimitMb);
-        }
-      }
-    }
-  } catch {}
-}
-
-async function openCacheSettingsModal() {
-  modalCache?.classList.remove('hidden');
-  await refreshCacheStatsInModal();
-}
-
-btnOpenCacheModal?.addEventListener('click', openCacheSettingsModal);
-document.getElementById('btnCloseCacheModal')?.addEventListener('click', () => {
-  modalCache?.classList.add('hidden');
-});
-document.getElementById('btnCloseCacheModalTop')?.addEventListener('click', () => {
-  modalCache?.classList.add('hidden');
-});
-modalCache?.addEventListener('click', (e) => {
-  if (e.target === modalCache) modalCache.classList.add('hidden');
-});
-
-cacheLimitSelect?.addEventListener('change', async () => {
-  const val = parseInt(cacheLimitSelect.value, 10) || 3072;
-  try {
-    const res = await window.soundVault?.setCacheLimit?.(val);
-    if (res?.ok) {
-      if (!library.settings) library.settings = {};
-      library.settings.cacheLimitMb = res.cacheLimitMb;
-      renderCacheStatusUI();
-      await refreshCacheStatsInModal();
-      showToast(`⚡ Límite de caché automática ajustado a ${(res.cacheLimitMb / 1024).toFixed(0)} GB`);
-    }
-  } catch {}
-});
-
-document.getElementById('btnClearStreamCache')?.addEventListener('click', async () => {
-  try {
-    await window.soundVault?.clearStreamCache?.();
-    await refreshCacheStatsInModal();
-    showToast('🧹 Caché automática limpiada (tus descargas offline siguen intactas).');
-  } catch {}
-});
-
-document.getElementById('btnOpenOfflineFolderFromCache')?.addEventListener('click', () => {
-  window.soundVault?.openDownloadsFolder?.();
+  const items = missing.map((t) => ({
+    videoId: t.videoId || '',
+    title: t.title,
+    artist: t.artist,
+    duration: t.duration || 0,
+    url: t.sourceUrl || '',
+    searchQuery: t.searchQuery || `${t.artist} - ${t.title} audio`,
+    thumbnail: t.thumbnailUrl || t.coverPath || ''
+  }));
+  showToast(`↓ Guardando ${items.length} canción(es) para escuchar offline...`);
+  triggerBatchDownload(items);
 });
 
 // ==================== MENU CONTEXTUAL CLIC DERECHO & BORRADO RÁPIDO ====================
@@ -2998,41 +2950,10 @@ modalMobile?.addEventListener('click', (e) => {
   }
 });
 
-// ==================== AVISO DE BIENVENIDA Y ALMACENAMIENTO (PRIMERA VEZ) ====================
-const modalWelcomeNotice = document.getElementById('modalWelcomeNotice');
-const btnWelcomeDismiss = document.getElementById('btnWelcomeDismiss');
-const btnWelcomeConfigCache = document.getElementById('btnWelcomeConfigCache');
-
-function checkAndShowWelcomeNotice() {
-  const seenLocal = localStorage.getItem('sspotify_welcome_notice_seen');
-  const seenSettings = library?.settings?.welcomeNoticeSeen;
-  if (!seenLocal && !seenSettings) {
-    if (modalWelcomeNotice) {
-      modalWelcomeNotice.classList.remove('hidden');
-    }
-  }
-}
-
-function dismissWelcomeNotice(andOpenCache = false) {
-  try {
-    localStorage.setItem('sspotify_welcome_notice_seen', 'true');
-  } catch {}
-  if (modalWelcomeNotice) {
-    modalWelcomeNotice.classList.add('hidden');
-  }
-  if (andOpenCache) {
-    openCacheSettingsModal();
-  }
-}
-
-btnWelcomeDismiss?.addEventListener('click', () => dismissWelcomeNotice(false));
-btnWelcomeConfigCache?.addEventListener('click', () => dismissWelcomeNotice(true));
-
 // Inicializar tema, biblioteca y buscador de actualizaciones al arrancar
 (async function init() {
   initSavedTheme();
   library = await window.soundVault.getLibrary();
   renderAll();
   loadUpdaterMetadata(true);
-  checkAndShowWelcomeNotice();
 })();

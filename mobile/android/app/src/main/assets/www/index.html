@@ -1619,7 +1619,7 @@
         </svg>
         <span id="otaHeaderVersion">v1.5.9</span>
       </button>
-      <button class="header-badge header-storage-btn" id="storageBadge" title="Streaming y descargas offline">
+      <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
         <span id="storageBadgeText">Streaming</span>
       </button>
@@ -4321,7 +4321,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '1.6.0';
+    const CURRENT_CLIENT_VERSION = '1.6.1';
 
     function initPlaylistsUI() {
       loadPlaylists();

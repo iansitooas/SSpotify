@@ -1565,15 +1565,15 @@ function createWindow() {
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#0e0e11',
-    title: 'SSpotify — Reproductor & Descargador MP3 Offline',
+    backgroundColor: '#000000',
+    title: 'SSpotify',
     icon: ICON_PATH,
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0e0e11',
+      color: '#0a0a0a',
       symbolColor: '#a8a8b3',
-      height: 60
+      height: 54
     },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

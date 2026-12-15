@@ -8,60 +8,47 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="spotify-shell">
-    <!-- UNIFIED WORKSPACE: SIDEBAR + MAIN VIEW -->
-    <div class="sp-workspace">
-      <!-- LEFT PANEL: BRAND + TU BIBLIOTECA UNIFICADOS -->
-      <aside class="sp-sidebar">
-        <div class="sp-brand">
-          <div class="sp-logo">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.586 14.424c-.18.295-.563.387-.857.207-2.35-1.434-5.305-1.76-8.786-.963-.335.077-.67-.133-.746-.469-.077-.336.132-.67.469-.746 3.809-.87 7.076-.496 9.713 1.115.293.18.386.563.207.856zm1.224-2.722c-.226.367-.706.482-1.072.257-2.687-1.652-6.785-2.131-9.965-1.166-.413.127-.848-.106-.973-.517-.125-.413.108-.848.52-.973 3.632-1.102 8.147-.568 11.234 1.328.366.226.48.707.256 1.071zm.105-2.835C14.692 8.95 9.375 8.775 6.297 9.71c-.493.15-1.016-.129-1.166-.623-.148-.495.13-1.016.625-1.166 3.532-1.073 9.404-.866 13.115 1.337.445.264.59.838.327 1.282-.264.443-.838.59-1.283.327z"/>
+  <div class="spotify-shell liner-shell">
+    <!-- UNIFIED WORKSPACE: LINER SLIM RAIL + FLOATING MAIN SURFACE -->
+    <div class="sp-workspace liner-workspace">
+      <!-- LEFT RAIL: LINER-STYLE 64PX ICON SIDEBAR -->
+      <aside class="sp-sidebar liner-rail">
+        <div class="liner-rail-top">
+          <button class="liner-brand-btn nav-btn" data-view="library" id="chipAllSongs" title="SSpotify">
+            <svg width="26" height="22" viewBox="0 0 45 35" fill="currentColor" aria-label="SSpotify">
+              <path d="M4 0C1.79086 0 0 1.79086 0 4V27.2081C0 30.2751 3.30951 32.201 5.97608 30.6859L13.9629 26.1478C16.6295 24.6327 19.939 26.5587 19.939 29.6256V31C19.939 33.2091 21.7298 35 23.939 35H41C43.2091 35 45 33.2091 45 31V27.5586C45 25.3494 43.2091 23.5586 41 23.5586H35.2783C33.0691 23.5586 31.2783 21.7677 31.2783 19.5586V10.0519C31.2783 6.98497 27.9688 5.05899 25.3022 6.57411L17.3153 11.1121C14.6488 12.6273 11.3393 10.7013 11.3393 7.63433V4C11.3393 1.79086 9.54843 0 7.33929 0H4Z"/>
             </svg>
-          </div>
-          <span class="sp-brand-name">SSpotify</span>
-          <span class="sp-brand-tag" id="appVersionBadge">v1.0.0</span>
-        </div>
-
-        <div class="sp-library-header">
-          <div class="sp-lib-title">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M3 22a1 1 0 0 1-1-1V3a1 1 0 0 1 2 0v18a1 1 0 0 1-1 1zM15.5 2.134A1 1 0 0 0 14 3v18a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V6.464a1 1 0 0 0-.5-.866l-6-3.464zM9 2a1 1 0 0 0-1 1v18a1 1 0 1 0 2 0V3a1 1 0 0 0-1-1z"/>
-            </svg>
-            <span>Tu biblioteca</span>
-          </div>
-          <button class="sp-icon-btn" id="btnNewPlaylist" title="Crear una nueva playlist">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="12" y1="5" x2="12" y2="19"></line>
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-            </svg>
+            <span class="hidden" id="appVersionBadge">v1.6.1</span>
+            <span class="hidden" id="totalTracksBadge">0</span>
           </button>
+
+          <nav class="liner-rail-nav">
+            <button class="liner-rail-btn nav-btn active" id="btnHomeCircle" data-view="library" title="Biblioteca">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 10.5 12 3l9 7.5"></path>
+                <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"></path>
+              </svg>
+            </button>
+            <button class="liner-rail-btn nav-btn" id="quickGoDownloadBtn" data-view="downloader" title="Buscar música">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20" y1="20" x2="16.4" y2="16.4"></line>
+              </svg>
+            </button>
+            <button class="liner-rail-btn" id="btnNewPlaylist" title="Nueva playlist">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+            </button>
+          </nav>
+
+          <div class="liner-rail-divider"></div>
         </div>
 
-        <div class="sp-sidebar-pills">
-          <button class="sp-chip active nav-btn" data-view="library" id="chipAllSongs">
-            Canciones (<span id="totalTracksBadge">0</span>)
-          </button>
-          <button class="sp-chip nav-btn" data-view="downloader" id="quickGoDownloadBtn">
-            Explorar / Descargar
-          </button>
-        </div>
-
-        <div class="sp-local-filter">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-          </svg>
-          <input
-            type="text"
-            id="librarySearchInput"
-            placeholder="Filtrar en tu biblioteca..."
-          />
-        </div>
-
-        <!-- SIDEBAR PLAYLISTS & ALL SONGS ITEM -->
-        <div class="sp-playlists-scroll">
-          <button class="sp-lib-row active" id="sidebarAllTracksBtn">
+        <!-- COMPACT PLAYLIST COVERS (LINER SIDEBAR LIBRARY) -->
+        <div class="sp-playlists-scroll liner-rail-library">
+          <button class="sp-lib-row liner-lib-tile active" id="sidebarAllTracksBtn" title="Todas las Canciones">
             <div class="sp-lib-cover liked-gradient">
               <svg viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
@@ -69,26 +56,89 @@
             </div>
             <div class="sp-lib-meta">
               <div class="sp-lib-name">Todas las Canciones</div>
-              <div class="sp-lib-sub">Biblioteca MP3 • Offline</div>
+              <div class="sp-lib-sub">Biblioteca</div>
             </div>
           </button>
 
           <div id="sidebarPlaylists" class="playlist-list"></div>
         </div>
-      </aside>
 
-      <!-- MAIN VIEWPORT (CON HEADER INTEGRADO SIN CORTES) -->
-      <main class="sp-main-view">
-        <!-- INTEGRATED HEADER BAR -->
-        <header class="sp-topbar">
-          <div class="sp-center-nav">
-            <button class="sp-home-circle nav-btn active" id="btnHomeCircle" data-view="library" title="Inicio / Tu Biblioteca">
-              <svg viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12.5 3.247a1 1 0 0 0-1 0L4 7.577V20h4.5v-6a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v6H20V7.577l-7.5-4.33zm-2-1.732a3 3 0 0 1 3 0l7.5 4.33a2 2 0 0 1 1 1.732V21a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-6h-3v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.577a2 2 0 0 1 1-1.732l7.5-4.33z"/>
+        <!-- BOTTOM RAIL CONTROLS + AVATAR -->
+        <div class="liner-rail-bottom">
+          <button class="liner-rail-btn jam-top-btn" id="btnOpenJamModal" title="Jam en vivo con amigos">
+            <span class="jam-dot" id="jamStatusDot"></span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span class="hidden" id="jamBtnLabel">Jam</span>
+          </button>
+
+          <button class="liner-rail-btn mobile-top-btn" id="btnOpenMobileModal" title="Descargar en tu celular (QR)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="12" height="20" rx="2.5"></rect>
+              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            </svg>
+          </button>
+
+          <div class="theme-picker-wrap">
+            <button class="liner-rail-btn" id="btnThemeToggle" title="Apariencia y color">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
+                <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
+                <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
+                <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
+                <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
               </svg>
             </button>
 
-            <div class="sp-omni-search" id="omniSearchBox">
+            <div id="themePopover" class="theme-popover liner-theme-popover hidden">
+              <div class="theme-popover-title">Color de acento</div>
+              <div class="theme-swatches">
+                <button class="theme-swatch active" data-accent="#dcf4ca" style="--sw-color: #dcf4ca" title="Liner Pistacho"></button>
+                <button class="theme-swatch" data-accent="#1ed760" style="--sw-color: #1ed760" title="Verde"></button>
+                <button class="theme-swatch" data-accent="#8b5cf6" style="--sw-color: #8b5cf6" title="Violeta"></button>
+                <button class="theme-swatch" data-accent="#06b6d4" style="--sw-color: #06b6d4" title="Cian"></button>
+                <button class="theme-swatch" data-accent="#f43f5e" style="--sw-color: #f43f5e" title="Carmesí"></button>
+                <button class="theme-swatch" data-accent="#f59e0b" style="--sw-color: #f59e0b" title="Ámbar"></button>
+                <label class="theme-custom-color" title="Color personalizado">
+                  <input type="color" id="customAccentInput" value="#dcf4ca" />
+                  <span>+</span>
+                </label>
+              </div>
+
+              <div class="theme-popover-title" style="margin-top: 10px;">Superficie</div>
+              <div class="theme-bg-modes">
+                <button class="theme-bg-btn active" data-surface="default">Liner Dark</button>
+                <button class="theme-bg-btn" data-surface="oled">OLED</button>
+                <button class="theme-bg-btn" data-surface="midnight">Midnight</button>
+              </div>
+            </div>
+          </div>
+
+          <button class="liner-rail-btn" id="btnOpenUpdaterModal" title="Actualizaciones">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+          </button>
+
+          <button class="liner-avatar-btn" id="btnOpenProfileModal" title="Mi Cuenta">
+            <div class="sp-profile-avatar" id="topProfileAvatar">U</div>
+            <span class="hidden" id="topProfileName">Usuario</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- MAIN FLOATING SURFACE CARD (LINER STYLE) -->
+      <main class="sp-main-view liner-surface">
+        <!-- INTEGRATED MINIMAL HEADER -->
+        <header class="sp-topbar liner-topbar">
+          <div class="sp-center-nav liner-search-wrap">
+            <div class="sp-omni-search liner-search-bar" id="omniSearchBox">
               <svg class="sp-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
@@ -96,108 +146,25 @@
               <input
                 type="text"
                 id="downloadInput"
-                placeholder="Buscar canción, pegar link de Spotify/YouTube o código SSP-PL de amigo..."
+                placeholder="Buscar canciones, artistas o pegar link de Spotify / YouTube..."
               />
               <button id="btnClearOmniSearch" class="sp-clear-btn hidden" title="Limpiar búsqueda">✕</button>
-              <div class="sp-search-divider"></div>
-              <button id="btnAnalyzeSource" class="sp-omni-action-btn" title="Buscar canciones / Analizar link o código">
+              <button id="btnAnalyzeSource" class="sp-omni-action-btn liner-search-go" title="Buscar">
                 <span>Buscar</span>
               </button>
             </div>
           </div>
 
-          <div class="sp-topbar-right">
-            <!-- STREAMING & CACHE STORAGE PILL -->
-            <button class="sp-pill-outline drive-top-btn" id="btnOpenCacheModal" title="Streaming automático, caché local (3 GB) y descargas offline">
-              <span class="drive-dot" id="cacheStatusDot" style="background: var(--sp-accent);"></span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-              </svg>
-              <span id="cacheTopBtnLabel">⚡ Streaming</span>
-            </button>
-
-            <!-- LIVE JAM BUTTON -->
-            <button class="sp-pill-outline jam-top-btn" id="btnOpenJamModal" title="Iniciar o unirse a una Jam en vivo con amigos">
-              <span class="jam-dot" id="jamStatusDot"></span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                <circle cx="9" cy="7" r="4"></circle>
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
-                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
-              </svg>
-              <span id="jamBtnLabel">Jam</span>
-            </button>
-
-            <!-- PORT A CELULAR / MOBILE APP BUTTON -->
-            <button class="sp-pill-outline mobile-top-btn" id="btnOpenMobileModal" title="Descargar SSpotify en tu celular (APK + QR)">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
-                <line x1="12" y1="18" x2="12.01" y2="18"></line>
-              </svg>
-              <span>📱 Celular</span>
-            </button>
-
-            <!-- THEME COLOR PICKER -->
-            <div class="theme-picker-wrap">
-              <button class="sp-icon-circle" id="btnThemeToggle" title="Cambiar color del tema">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle>
-                  <circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle>
-                  <circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle>
-                  <circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle>
-                  <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>
-                </svg>
-              </button>
-
-              <div id="themePopover" class="theme-popover hidden">
-                <div class="theme-popover-title">Color de acento</div>
-                <div class="theme-swatches">
-                  <button class="theme-swatch active" data-accent="#1ed760" style="--sw-color: #1ed760" title="Verde SSpotify"></button>
-                  <button class="theme-swatch" data-accent="#8b5cf6" style="--sw-color: #8b5cf6" title="Violeta Neón"></button>
-                  <button class="theme-swatch" data-accent="#06b6d4" style="--sw-color: #06b6d4" title="Cian Océano"></button>
-                  <button class="theme-swatch" data-accent="#f43f5e" style="--sw-color: #f43f5e" title="Rosa Carmesí"></button>
-                  <button class="theme-swatch" data-accent="#f59e0b" style="--sw-color: #f59e0b" title="Ámbar Dorado"></button>
-                  <button class="theme-swatch" data-accent="#3b82f6" style="--sw-color: #3b82f6" title="Azul Eléctrico"></button>
-                  <label class="theme-custom-color" title="Elegir cualquier color personalizado">
-                    <input type="color" id="customAccentInput" value="#1ed760" />
-                    <span>+</span>
-                  </label>
-                </div>
-
-                <div class="theme-popover-title" style="margin-top: 10px;">Fondo de la app</div>
-                <div class="theme-bg-modes">
-                  <button class="theme-bg-btn active" data-surface="default">Spotify Dark</button>
-                  <button class="theme-bg-btn" data-surface="oled">OLED Puro</button>
-                  <button class="theme-bg-btn" data-surface="midnight">Medianoche</button>
-                </div>
-              </div>
-            </div>
-
-            <!-- GITHUB UPDATES BUTTON -->
-            <button class="sp-icon-circle" id="btnOpenUpdaterModal" title="Actualizaciones y Conexión GitHub">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <polyline points="1 20 1 14 7 14"></polyline>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-              </svg>
-            </button>
-
-            <button class="sp-icon-circle" id="btnImportLocal" title="Importar archivos MP3 desde tu PC">
+          <div class="sp-topbar-right liner-topbar-actions">
+            <button class="sp-icon-circle liner-mini-top-btn" id="btnImportLocal" title="Importar archivos MP3">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 5v14M5 12h14"/>
               </svg>
             </button>
-
-            <button class="sp-icon-circle" id="btnOpenFolder" title="Abrir carpeta Descargas_MP3">
+            <button class="sp-icon-circle liner-mini-top-btn" id="btnOpenFolder" title="Abrir carpeta offline">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
               </svg>
-            </button>
-
-            <!-- USER PROFILE / ACCOUNT PILL -->
-            <button class="sp-profile-pill" id="btnOpenProfileModal" title="Mi Cuenta y Compartir con Amigos">
-              <div class="sp-profile-avatar" id="topProfileAvatar">U</div>
-              <span id="topProfileName">Usuario</span>
             </button>
           </div>
         </header>
@@ -280,7 +247,15 @@
               </svg>
             </button>
 
-            <button class="sp-pill-outline hidden" id="btnShareCurrentPlaylist" title="Generar código para compartir esta playlist con un amigo">
+            <button class="sp-action-icon-btn liner-mini-offline-pl-btn" id="btnOfflineCurrentPlaylist" title="Descargar esta lista para escuchar offline">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3v12"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <path d="M5 20h14"></path>
+              </svg>
+            </button>
+
+            <button class="sp-pill-outline hidden" id="btnShareCurrentPlaylist" title="Compartir playlist con un amigo">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="18" cy="5" r="3"></circle>
                 <circle cx="6" cy="12" r="3"></circle>
@@ -288,12 +263,20 @@
                 <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
                 <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
               </svg>
-              <span>Compartir con amigo</span>
+              <span>Compartir</span>
             </button>
 
             <button class="sp-delete-pl-btn hidden" id="btnDeleteCurrentPlaylist">
               Eliminar playlist
             </button>
+
+            <div class="liner-inline-filter">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="text" id="librarySearchInput" placeholder="Filtrar..." />
+            </div>
           </div>
 
           <!-- TRACKLIST TABLE -->
@@ -651,107 +634,6 @@
   </div>
 
   
-  <!-- MODAL: BIENVENIDA Y FUNCIONAMIENTO (PRIMERA VEZ) -->
-  <div id="modalWelcomeNotice" class="modal-backdrop hidden">
-    <div class="modal-box modal-welcome-card">
-      <div class="welcome-header">
-        <div class="welcome-icon-box">🎵</div>
-        <div>
-          <h3>¡Bienvenido a SSpotify!</h3>
-          <p class="welcome-subtitle">Streaming instantáneo + Caché inteligente + Descarga Offline opcional</p>
-        </div>
-      </div>
-
-      <div class="welcome-storage-grid">
-        <div class="welcome-storage-item">
-          <div class="welcome-item-icon">⚡</div>
-          <div class="welcome-item-body">
-            <h4>Streaming Instantáneo + Caché Automática</h4>
-            <p>Busca cualquier canción y dale Play al instante sin esperar descargas. Lo que escuchas se guarda en una <strong>caché automática (3 GB máx.)</strong> que borra lo menos escuchado para que tus repeticiones carguen al vuelo.</p>
-          </div>
-        </div>
-
-        <div class="welcome-storage-item cloud-item">
-          <div class="welcome-item-icon">💾</div>
-          <div class="welcome-item-body">
-            <h4>Descarga Offline Opcional</h4>
-            <p>¿Quieres guardar canciones o playlists completas para escucharlas sin internet siempre? Usa el botón <strong>↓ Offline</strong> cuando quieras conservar el MP3 en tu equipo.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="welcome-footer-actions">
-        <button type="button" class="sp-btn-subtle" id="btnWelcomeConfigCache">⚡ Ver caché y almacenamiento</button>
-        <button type="button" class="sp-btn-green" id="btnWelcomeDismiss">¡Entendido, empezar a escuchar!</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 4: STREAMING, CACHÉ AUTOMÁTICA LRU Y DESCARGAS OFFLINE -->
-  <div id="modalCache" class="modal-backdrop hidden">
-    <div class="modal-box modal-drive-clean">
-      <div class="drive-modal-header">
-        <div class="drive-modal-title-wrap">
-          <div class="drive-cloud-icon-box">⚡</div>
-          <div>
-            <h3>Streaming, Caché y Offline</h3>
-            <p class="modal-hint">Reproduce música al instante sin descargar, con caché automática LRU y descargas offline opcionales.</p>
-          </div>
-        </div>
-        <button type="button" class="drive-close-x" id="btnCloseCacheModalTop" title="Cerrar">✕</button>
-      </div>
-
-      <div class="drive-choose-section">
-        <div class="drive-mode-cards" style="grid-template-columns: repeat(2, 1fr);">
-          <div class="drive-mode-card active" style="cursor: default; text-align: left;">
-            <div class="drive-mode-card-top">
-              <span class="drive-mode-emoji">⚡</span>
-              <span class="drive-mode-badge">Automático (LRU)</span>
-            </div>
-            <h4>Caché de Streaming</h4>
-            <p>Guarda automáticamente las canciones que escuchas para que repitan al instante y borra lo menos usado al llegar al límite.</p>
-            <div class="drive-card-stat">
-              Usado: <strong id="statCacheMB">0.0 MB</strong> (<strong id="statCacheCount">0</strong> canciones)
-            </div>
-          </div>
-
-          <div class="drive-mode-card" style="cursor: default; text-align: left;">
-            <div class="drive-mode-card-top">
-              <span class="drive-mode-emoji">💾</span>
-              <span class="drive-mode-badge">Siempre sin Internet</span>
-            </div>
-            <h4>Descargas Offline (MP3)</h4>
-            <p>Canciones que descargaste manualmente con el botón <strong>↓ Offline</strong>. Nunca se borran automáticamente.</p>
-            <div class="drive-card-stat">
-              Guardadas: <strong id="statOfflineTracks">0</strong> canciones (<strong id="statOfflineMB">0.0 MB</strong>)
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="drive-footer-banner" style="flex-wrap: wrap; gap: 12px;">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <label for="cacheLimitSelect" style="font-size: 13px; color: var(--sp-subdued);">Límite máximo de caché:</label>
-          <select id="cacheLimitSelect" class="sp-storage-select" style="min-width: 120px;">
-            <option value="1024">1 GB</option>
-            <option value="2048">2 GB</option>
-            <option value="3072" selected>3 GB (Recomendado)</option>
-            <option value="5120">5 GB</option>
-            <option value="10240">10 GB</option>
-          </select>
-        </div>
-        <div style="display: flex; gap: 8px;">
-          <button type="button" class="sp-btn-subtle" id="btnOpenOfflineFolderFromCache">📂 Carpeta Offline</button>
-          <button type="button" class="sp-btn-subtle" id="btnClearStreamCache">🧹 Limpiar caché</button>
-        </div>
-      </div>
-
-      <div class="modal-actions">
-        <button type="button" class="sp-btn-green" id="btnCloseCacheModal">Listo</button>
-      </div>
-    </div>
-  </div>
-
   <!-- MODAL: DESCARGAR EN TU CELULAR (APK + QR) -->
   <div id="modalMobile" class="modal-backdrop hidden">
     <div class="modal-box" style="width: 450px; text-align: center;">
