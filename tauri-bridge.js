@@ -71,7 +71,11 @@
         username: data?.username || null,
         avatarPath: data?.avatarPath || null
       }),
-    publishJamEvent: () => Promise.resolve({ ok: false }),
+    publishJamEvent: (data) =>
+      invoke('jam_publish', {
+        roomCode: data?.roomCode || '',
+        message: data?.message || {}
+      }),
     getUpdaterInfo: () => invoke('updater_get_info'),
     saveUpdaterConfig: () => Promise.resolve({ ok: true }),
     checkForUpdates: () => invoke('updater_check'),
@@ -106,7 +110,15 @@
         if (unlisten) unlisten();
       };
     },
-    onMediaKey: () => () => {},
+    onMediaKey: (callback) => {
+      let unlisten = null;
+      listen('media-key', (ev) => callback(ev.payload)).then((fn) => {
+        unlisten = fn;
+      });
+      return () => {
+        if (unlisten) unlisten();
+      };
+    },
     getMobileInfo: () => invoke('mobile_get_info'),
     openExternal: (url) => invoke('shell_open_external', { url }),
     updatePresence: (data) => invoke('presence_update', { data: data || {} })

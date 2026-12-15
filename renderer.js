@@ -2022,9 +2022,27 @@ const queuePopover = document.getElementById('queuePopover');
 const btnQueueToggle = document.getElementById('btnQueueToggle');
 const queuePopoverList = document.getElementById('queuePopoverList');
 
+function addTrackToPlaybackQueue(track) {
+  if (!track) return;
+  if (!playbackQueue.length || currentQueueIndex < 0) {
+    startPlaybackFromList([track], 0);
+    showToast(`▶ Reproduciendo "${track.title}"`);
+    return;
+  }
+  const insertAt = Math.min(playbackQueue.length, currentQueueIndex + 1);
+  playbackQueue.splice(insertAt, 0, track);
+  renderQueuePopover();
+  showToast(`➕ "${track.title}" agregada a la cola`);
+}
+
 function renderQueuePopover() {
   if (!queuePopoverList) return;
   queuePopoverList.innerHTML = '';
+  const headerTitle = document.getElementById('queueHeaderTitle');
+  const upcomingCount = Math.max(0, playbackQueue.length - currentQueueIndex - 1);
+  if (headerTitle) {
+    headerTitle.textContent = upcomingCount > 0 ? `Cola (${upcomingCount} sig.)` : 'Cola de reproducción';
+  }
   if (!playbackQueue.length) {
     const empty = document.createElement('div');
     empty.style.cssText = 'padding:18px; text-align:center; font-size:12px; color:#b3b3b3;';
@@ -2033,11 +2051,26 @@ function renderQueuePopover() {
     return;
   }
   const start = Math.max(0, currentQueueIndex);
-  const slice = playbackQueue.slice(start, start + 30);
+  const slice = playbackQueue.slice(start, start + 40);
   slice.forEach((trk, offset) => {
     const absIdx = start + offset;
+    const isCurrent = absIdx === currentQueueIndex;
+
+    if (offset === 0) {
+      const lbl = document.createElement('div');
+      lbl.className = 'sp-queue-section-label';
+      lbl.textContent = 'Reproduciendo ahora';
+      queuePopoverList.appendChild(lbl);
+    } else if (offset === 1) {
+      const lbl = document.createElement('div');
+      lbl.className = 'sp-queue-section-label';
+      lbl.textContent = 'A continuación';
+      queuePopoverList.appendChild(lbl);
+    }
+
     const row = document.createElement('div');
-    row.className = 'sp-queue-item' + (absIdx === currentQueueIndex ? ' current' : '');
+    row.className = 'sp-queue-item' + (isCurrent ? ' current' : '');
+
     const meta = document.createElement('div');
     meta.className = 'sp-queue-item-meta';
     const t = document.createElement('div');
@@ -2049,6 +2082,56 @@ function renderQueuePopover() {
     meta.appendChild(t);
     meta.appendChild(a);
     row.appendChild(meta);
+
+    if (!isCurrent) {
+      const actions = document.createElement('div');
+      actions.className = 'sp-queue-actions';
+
+      if (absIdx > currentQueueIndex + 1) {
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'sp-queue-act-btn';
+        upBtn.title = 'Subir en la cola';
+        upBtn.textContent = '↑';
+        upBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          const tmp = playbackQueue[absIdx - 1];
+          playbackQueue[absIdx - 1] = playbackQueue[absIdx];
+          playbackQueue[absIdx] = tmp;
+          renderQueuePopover();
+        };
+        actions.appendChild(upBtn);
+      }
+      if (absIdx < playbackQueue.length - 1) {
+        const dnBtn = document.createElement('button');
+        dnBtn.type = 'button';
+        dnBtn.className = 'sp-queue-act-btn';
+        dnBtn.title = 'Bajar en la cola';
+        dnBtn.textContent = '↓';
+        dnBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          const tmp = playbackQueue[absIdx + 1];
+          playbackQueue[absIdx + 1] = playbackQueue[absIdx];
+          playbackQueue[absIdx] = tmp;
+          renderQueuePopover();
+        };
+        actions.appendChild(dnBtn);
+      }
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'sp-queue-act-btn sp-queue-rm-btn';
+      rmBtn.title = 'Quitar de la cola';
+      rmBtn.textContent = '✕';
+      rmBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        playbackQueue.splice(absIdx, 1);
+        renderQueuePopover();
+      };
+      actions.appendChild(rmBtn);
+      row.appendChild(actions);
+    }
+
     row.addEventListener('click', () => {
       currentQueueIndex = absIdx;
       playCurrentQueueItem();
@@ -2057,6 +2140,19 @@ function renderQueuePopover() {
     queuePopoverList.appendChild(row);
   });
 }
+
+document.getElementById('btnClearQueue')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (currentQueueIndex >= 0 && playbackQueue[currentQueueIndex]) {
+    playbackQueue = [playbackQueue[currentQueueIndex]];
+    currentQueueIndex = 0;
+  } else {
+    playbackQueue = [];
+    currentQueueIndex = -1;
+  }
+  renderQueuePopover();
+  showToast('Cola limpiada');
+});
 
 btnQueueToggle?.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -2243,9 +2339,12 @@ function broadcastJamTrackState(action) {
       senderId: library.profile?.id || 'me',
       senderName: library.profile?.username || 'Amigo',
       track: {
+        videoId: track.videoId || '',
         title: track.title,
         artist: track.artist,
         duration: track.duration || 0,
+        thumbnailUrl: track.thumbnailUrl || '',
+        sourceUrl: track.sourceUrl || '',
         searchQuery: `${track.artist} - ${track.title} audio`
       },
       currentTime: Math.floor(audio.currentTime || 0),
@@ -2292,12 +2391,12 @@ function handleIncomingJamMessage(msg) {
         if (msg.paused && !audio.paused) audio.pause();
         if (!msg.paused && audio.paused) audio.play();
       }
-    } else if (!isDownloading) {
-      showToast(`🎧 ${msg.senderName} puso "${msg.track.title}" — Descargando para sincronizar...`);
-      autoPlayAfterNextDownload = true;
-      autoPlayItem = msg.track;
+    } else {
+      // Reproducción instantánea en streaming para sincronizar la Jam sin esperar descargas
+      const streamTrack = buildStreamTrackFromSearchItem(msg.track);
       jamPendingSeekSec = msg.currentTime || 0;
-      triggerBatchDownload([msg.track]);
+      startPlaybackFromList([streamTrack], 0, true);
+      showToast(`🎧 ${msg.senderName} puso "${streamTrack.title}"`);
     }
   }
 }
@@ -2510,9 +2609,7 @@ async function openArtistPlaylist(artist, autoPlay = false) {
     const playArtistQueue = () => {
       const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
       if (!streamQueue.length) return;
-      queue = streamQueue;
-      currentIndex = 0;
-      playCurrentTrack();
+      startPlaybackFromList(streamQueue, 0);
       showToast(`▶ Reproduciendo playlist de ${artist.name} (${streamQueue.length} temas)`);
     };
 
@@ -2532,10 +2629,9 @@ async function openArtistPlaylist(artist, autoPlay = false) {
       const created = (library.playlists || [])[library.playlists.length - 1];
       if (created) {
         for (const it of analyzedItems) {
-          const st = buildStreamTrackFromSearchItem(it);
           library = await window.soundVault.addStreamTrackToPlaylist({
             playlistId: created.id,
-            track: st
+            item: it
           });
         }
         renderSidebarPlaylists();
@@ -2552,9 +2648,7 @@ async function openArtistPlaylist(artist, autoPlay = false) {
 
   if (autoPlay && analyzedItems.length) {
     const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
-    queue = streamQueue;
-    currentIndex = 0;
-    playCurrentTrack();
+    startPlaybackFromList(streamQueue, 0);
   }
 }
 
@@ -2953,6 +3047,7 @@ const customContextMenu = document.getElementById('customContextMenu');
 const ctxTrackTitle = document.getElementById('ctxTrackTitle');
 const ctxTrackArtist = document.getElementById('ctxTrackArtist');
 const ctxActionPlay = document.getElementById('ctxActionPlay');
+const ctxActionAddToQueue = document.getElementById('ctxActionAddToQueue');
 const ctxActionAddToPlaylist = document.getElementById('ctxActionAddToPlaylist');
 const ctxActionFolder = document.getElementById('ctxActionFolder');
 const ctxActionOffline = document.getElementById('ctxActionOffline');
@@ -3117,6 +3212,45 @@ ctxActionPlay?.addEventListener('click', () => {
     handlePlayOrDownloadSearchResult(contextMenuTarget.searchItem);
   }
   closeContextMenu();
+});
+
+ctxActionAddToQueue?.addEventListener('click', () => {
+  if (!contextMenuTarget) return;
+  const track =
+    contextMenuTarget.localTrack ||
+    findMatchingLocalTrack(contextMenuTarget.searchItem) ||
+    buildStreamTrackFromSearchItem(contextMenuTarget.searchItem);
+  closeContextMenu();
+  addTrackToPlaybackQueue(track);
+});
+
+document.getElementById('btnSaveStreamPlaylist')?.addEventListener('click', async () => {
+  const selected = analyzedItems.filter((it) => it.selected);
+  if (!selected.length) {
+    showToast('Selecciona al menos una canción');
+    return;
+  }
+  const plName =
+    targetPlaylistNameInput.value.trim() ||
+    analyzedCollectionTitle.textContent.trim() ||
+    'Playlist Importada';
+  showToast(`Guardando "${plName}" (${selected.length} canciones)...`);
+  library = await window.soundVault.createPlaylist({
+    name: plName,
+    description: `Importada en modo streaming (${selected.length} canciones)`,
+    coverPath: ''
+  });
+  const created = (library.playlists || [])[library.playlists.length - 1];
+  if (created) {
+    for (const it of selected) {
+      library = await window.soundVault.addStreamTrackToPlaylist({
+        playlistId: created.id,
+        item: it
+      });
+    }
+    renderSidebarPlaylists();
+    showToast(`✓ Playlist "${plName}" lista para streaming (${selected.length} temas)`);
+  }
 });
 
 ctxActionFolder?.addEventListener('click', () => {

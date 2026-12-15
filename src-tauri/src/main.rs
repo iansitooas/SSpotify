@@ -18,15 +18,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use streaming::{
-    get_yt_music_artist_tracks, search_yt_music_artist, search_yt_music_innertube,
-    start_proxy_server, NowPlayingState, ProxySharedState, PROXY_PORT,
+    analyze_spotify_url, analyze_youtube_playlist_url, get_yt_music_artist_tracks,
+    search_yt_music_artist, search_yt_music_innertube, start_proxy_server, NowPlayingState,
+    ProxySharedState, PROXY_PORT,
 };
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.0.2";
+const APP_VERSION: &str = "2.1.0";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -576,6 +580,45 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
             }
         }
         return Ok(json!({ "ok": false, "error": "Código SSP-PL inválido" }));
+    }
+
+    let lower = trimmed.to_lowercase();
+    if lower.contains("open.spotify.com/") {
+        if let Some((src_type, col_title, items)) =
+            analyze_spotify_url(&ctx.proxy.http, trimmed).await
+        {
+            return Ok(json!({
+                "ok": true,
+                "data": {
+                    "sourceType": src_type,
+                    "collectionTitle": col_title,
+                    "targetPlaylistCleanName": col_title,
+                    "items": items
+                }
+            }));
+        }
+        return Ok(json!({ "ok": false, "error": "No se pudo leer ese enlace de Spotify (verifica que la playlist sea pública)" }));
+    }
+
+    if (lower.contains("youtube.com/") || lower.contains("youtu.be/")) && lower.contains("list=") {
+        if let Some((col_title, items)) =
+            analyze_youtube_playlist_url(&ctx.proxy.http, &ctx.ytdlp_path, trimmed).await
+        {
+            for item in items.iter().take(2) {
+                if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
+                    ctx.proxy.prefetch_stream_url(vid.to_string());
+                }
+            }
+            return Ok(json!({
+                "ok": true,
+                "data": {
+                    "sourceType": "youtube-playlist",
+                    "collectionTitle": col_title,
+                    "targetPlaylistCleanName": col_title,
+                    "items": items
+                }
+            }));
+        }
     }
 
     let (items, artist_match) = tokio::join!(
@@ -1292,6 +1335,34 @@ async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Va
 }
 
 #[tauri::command]
+async fn jam_publish(
+    ctx: State<'_, Arc<AppCtx>>,
+    room_code: String,
+    message: Value,
+) -> Result<Value, String> {
+    let clean_room: String = room_code
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect::<String>()
+        .to_lowercase();
+    if clean_room.is_empty() {
+        return Ok(json!({ "ok": false }));
+    }
+    let url = format!("https://ntfy.sh/sspotify_jam_{}", clean_room);
+    let body = serde_json::to_string(&message).unwrap_or_default();
+    let res = ctx
+        .proxy
+        .http
+        .post(&url)
+        .header("User-Agent", "SSpotify-Jam")
+        .body(body)
+        .timeout(std::time::Duration::from_secs(6))
+        .send()
+        .await;
+    Ok(json!({ "ok": res.map(|r| r.status().is_success()).unwrap_or(false) }))
+}
+
+#[tauri::command]
 fn mobile_get_info() -> Value {
     json!({ "ok": true, "port": PROXY_PORT, "url": format!("http://127.0.0.1:{}", PROXY_PORT) })
 }
@@ -1348,12 +1419,103 @@ fn main() {
     });
 
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let action = match shortcut.key {
+                        Code::MediaPlayPause => Some("play-pause"),
+                        Code::MediaTrackNext => Some("next"),
+                        Code::MediaTrackPrevious => Some("previous"),
+                        Code::MediaStop => Some("stop"),
+                        _ => None,
+                    };
+                    if let Some(act) = action {
+                        let _ = app.emit("media-key", act);
+                    }
+                })
+                .build(),
+        )
         .manage(ctx)
-        .setup(move |_app| {
+        .setup(move |app| {
             let p = proxy.clone();
             tauri::async_runtime::spawn(async move {
                 start_proxy_server(p);
             });
+
+            // Registrar teclas multimedia globales (funcionan en segundo plano / juegos)
+            for code in [
+                Code::MediaPlayPause,
+                Code::MediaTrackNext,
+                Code::MediaTrackPrevious,
+                Code::MediaStop,
+            ] {
+                let _ = app.global_shortcut().register(Shortcut::new(None, code));
+            }
+
+            // Icono en la bandeja del sistema (System Tray) con controles rápidos
+            let show_item = MenuItem::with_id(app, "tray_show", "Mostrar / Ocultar SSpotify", true, None::<&str>)?;
+            let play_item = MenuItem::with_id(app, "tray_play_pause", "Reproducir / Pausar", true, None::<&str>)?;
+            let next_item = MenuItem::with_id(app, "tray_next", "Siguiente canción", true, None::<&str>)?;
+            let prev_item = MenuItem::with_id(app, "tray_prev", "Canción anterior", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de SSpotify", true, None::<&str>)?;
+            let tray_menu = Menu::with_items(
+                app,
+                &[&show_item, &play_item, &next_item, &prev_item, &quit_item],
+            )?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("sspotify-tray")
+                .menu(&tray_menu)
+                .tooltip("SSpotify")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "tray_show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            if win.is_visible().unwrap_or(true) {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                        }
+                    }
+                    "tray_play_pause" => {
+                        let _ = app.emit("media-key", "play-pause");
+                    }
+                    "tray_next" => {
+                        let _ = app.emit("media-key", "next");
+                    }
+                    "tray_prev" => {
+                        let _ = app.emit("media-key", "previous");
+                    }
+                    "tray_quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        if let Some(win) = tray.app_handle().get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.unminimize();
+                            let _ = win.set_focus();
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray_builder = tray_builder.icon(icon);
+            }
+            let _ = tray_builder.build(app);
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1376,6 +1538,7 @@ fn main() {
             recommend_get,
             lyrics_fetch,
             presence_update,
+            jam_publish,
             shell_open_external,
             folder_open_downloads,
             folder_show_in_explorer,

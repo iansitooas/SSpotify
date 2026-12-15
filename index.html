@@ -22,7 +22,7 @@
               <rect x="18.8" y="2" width="5.2" height="9.5" rx="2.6"></rect>
               <rect x="18.8" y="14.5" width="5.2" height="15.5" rx="2.6"></rect>
             </svg>
-            <span class="hidden" id="appVersionBadge">v2.0.2</span>
+            <span class="hidden" id="appVersionBadge">v2.1.0</span>
             <span class="hidden" id="totalTracksBadge">0</span>
           </button>
 
@@ -353,13 +353,16 @@
                   placeholder="Nombre de playlist..."
                 />
                 <button class="sp-btn-subtle" id="btnToggleSelectAll">Seleccionar todo</button>
-                <button class="sp-btn-green" id="btnDownloadSelected">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <button class="sp-btn-green" id="btnSaveStreamPlaylist" title="Guardar playlist al instante para escuchar en streaming">
+                  <span>Guardar en streaming</span>
+                </button>
+                <button class="sp-btn-subtle" id="btnDownloadSelected">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
                     <polyline points="7 10 12 15 17 10"></polyline>
                     <line x1="12" y1="15" x2="12" y2="3"></line>
                   </svg>
-                  <span id="btnDownloadSelectedText">Importar offline</span>
+                  <span id="btnDownloadSelectedText">Descargar offline</span>
                 </button>
               </div>
             </div>
@@ -408,15 +411,18 @@
     <!-- POPOVER: COLA DE REPRODUCCIÓN & VELOCIDAD -->
     <div id="queuePopover" class="sp-queue-popover hidden">
       <div class="sp-queue-header">
-        <span>Cola de reproducción</span>
-        <div class="sp-queue-speed-wrap" title="Velocidad de reproducción">
-          <span>Velocidad:</span>
-          <select id="playbackSpeedSelect">
-            <option value="0.85">0.85x Slow</option>
-            <option value="1" selected>1.0x Normal</option>
-            <option value="1.15">1.15x</option>
-            <option value="1.25">1.25x Nightcore</option>
-          </select>
+        <span id="queueHeaderTitle">Cola de reproducción</span>
+        <div class="sp-queue-header-right">
+          <button type="button" class="sp-queue-clear-btn" id="btnClearQueue" title="Limpiar canciones siguientes">Limpiar</button>
+          <div class="sp-queue-speed-wrap" title="Velocidad de reproducción">
+            <span>Vel:</span>
+            <select id="playbackSpeedSelect">
+              <option value="0.85">0.85x</option>
+              <option value="1" selected>1.0x</option>
+              <option value="1.15">1.15x</option>
+              <option value="1.25">1.25x</option>
+            </select>
+          </div>
         </div>
       </div>
       <div id="queuePopoverList" class="sp-queue-list"></div>
@@ -681,6 +687,16 @@
         <polygon points="6 4 20 12 6 20 6 4"></polygon>
       </svg>
       <span>Reproducir</span>
+    </button>
+    <button class="sp-ctx-item" id="ctxActionAddToQueue">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <line x1="3" y1="6" x2="15" y2="6"></line>
+        <line x1="3" y1="12" x2="15" y2="12"></line>
+        <line x1="3" y1="18" x2="11" y2="18"></line>
+        <line x1="18" y1="14" x2="18" y2="20"></line>
+        <line x1="15" y1="17" x2="21" y2="17"></line>
+      </svg>
+      <span>Agregar a la cola</span>
     </button>
     <button class="sp-ctx-item" id="ctxActionAddToPlaylist">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

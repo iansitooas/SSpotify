@@ -1,6 +1,6 @@
 [package]
 name = "sspotify"
-version = "2.0.2"
+version = "2.1.0"
 description = "SSpotify — Reproductor de música en streaming estilo Liner"
 authors = ["SSpotify"]
 edition = "2021"
@@ -9,7 +9,8 @@ edition = "2021"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-global-shortcut = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

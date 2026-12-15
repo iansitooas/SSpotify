@@ -470,6 +470,306 @@ pub async fn search_yt_music_innertube(
     items
 }
 
+pub async fn analyze_spotify_url(
+    client: &reqwest::Client,
+    raw_url: &str,
+) -> Option<(String, String, Vec<Value>)> {
+    let lower = raw_url.to_lowercase();
+    let kind = if lower.contains("/playlist/") {
+        "playlist"
+    } else if lower.contains("/album/") {
+        "album"
+    } else if lower.contains("/track/") {
+        "track"
+    } else {
+        return None;
+    };
+
+    let marker = format!("/{}/", kind);
+    let idx = lower.find(&marker)?;
+    let after = &raw_url[idx + marker.len()..];
+    let id: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric())
+        .collect();
+    if id.len() < 10 {
+        return None;
+    }
+
+    let embed_url = format!("https://open.spotify.com/embed/{}/{}", kind, id);
+    let html = client
+        .get(&embed_url)
+        .header("User-Agent", CHROME_UA)
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .ok()?
+        .text()
+        .await
+        .ok()?;
+
+    let start_tag = "<script id=\"__NEXT_DATA__\" type=\"application/json\">";
+    let s_idx = html.find(start_tag)? + start_tag.len();
+    let rest = &html[s_idx..];
+    let e_idx = rest.find("</script>")?;
+    let json_str = &rest[..e_idx];
+    let data: Value = serde_json::from_str(json_str).ok()?;
+
+    let entity = data.pointer("/props/pageProps/state/data/entity")?;
+    let col_title = entity
+        .get("name")
+        .or_else(|| entity.get("title"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Playlist de Spotify")
+        .to_string();
+
+    let cover = entity
+        .pointer("/visualIdentity/image/0/url")
+        .or_else(|| entity.pointer("/coverArt/sources/0/url"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let mut items = Vec::new();
+    if kind == "track" {
+        let artist = entity
+            .get("artists")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|a| a.get("name").and_then(|n| n.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .filter(|s| !s.is_empty())
+            .or_else(|| entity.get("subtitle").and_then(|v| v.as_str()).map(|s| s.to_string()))
+            .unwrap_or_else(|| "Spotify".to_string());
+        let dur_ms = entity.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+        items.push(json!({
+            "title": col_title,
+            "artist": artist,
+            "duration": dur_ms / 1000,
+            "thumbnail": cover,
+            "searchQuery": format!("{} - {} audio", artist, col_title)
+        }));
+    } else if let Some(track_list) = entity.get("trackList").and_then(|v| v.as_array()) {
+        for t in track_list {
+            let title = t.get("title").and_then(|v| v.as_str()).unwrap_or("").trim();
+            if title.is_empty() {
+                continue;
+            }
+            let artist = t
+                .get("subtitle")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Spotify")
+                .replace('\u{00a0}', " ")
+                .trim()
+                .to_string();
+            let dur_ms = t.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+            items.push(json!({
+                "title": title,
+                "artist": artist,
+                "duration": dur_ms / 1000,
+                "thumbnail": cover,
+                "searchQuery": format!("{} - {} audio", artist, title)
+            }));
+        }
+    }
+
+    if items.is_empty() {
+        return None;
+    }
+    let src_type = format!("spotify-{}", kind);
+    Some((src_type, col_title, items))
+}
+
+pub async fn analyze_youtube_playlist_url(
+    client: &reqwest::Client,
+    ytdlp_path: &std::path::Path,
+    raw_url: &str,
+) -> Option<(String, Vec<Value>)> {
+    let list_id = raw_url
+        .split("list=")
+        .nth(1)
+        .map(|s| {
+            s.chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                .collect::<String>()
+        })
+        .unwrap_or_default();
+
+    if !list_id.is_empty() {
+        let browse_id = if list_id.starts_with("VL") {
+            list_id.clone()
+        } else {
+            format!("VL{}", list_id)
+        };
+        let body = json!({
+            "context": {
+                "client": {
+                    "clientName": "WEB_REMIX",
+                    "clientVersion": "1.20241120.01.00",
+                    "hl": "es",
+                    "gl": "AR"
+                }
+            },
+            "browseId": browse_id
+        });
+        if let Ok(resp) = client
+            .post("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false")
+            .header("User-Agent", CHROME_UA)
+            .header("Origin", "https://music.youtube.com")
+            .timeout(std::time::Duration::from_secs(8))
+            .json(&body)
+            .send()
+            .await
+        {
+            if resp.status().is_success() {
+                if let Ok(data) = resp.json::<Value>().await {
+                    let title = data
+                        .pointer("/header/musicDetailHeaderRenderer/title/runs/0/text")
+                        .or_else(|| data.pointer("/header/musicResponsiveHeaderRenderer/title/runs/0/text"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Playlist de YouTube")
+                        .to_string();
+
+                    let mut items = Vec::new();
+                    let mut seen = HashSet::new();
+                    fn walk_pl(
+                        node: &Value,
+                        seen: &mut HashSet<String>,
+                        items: &mut Vec<Value>,
+                    ) {
+                        if items.len() >= 150 {
+                            return;
+                        }
+                        if let Some(obj) = node.as_object() {
+                            if let Some(r) = obj.get("musicResponsiveListItemRenderer") {
+                                let vid = r
+                                    .pointer("/playlistItemData/videoId")
+                                    .or_else(|| r.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                if !vid.is_empty() && seen.insert(vid.to_string()) {
+                                    let mut cols: Vec<String> = Vec::new();
+                                    if let Some(fc) = r.get("flexColumns").and_then(|v| v.as_array()) {
+                                        for c in fc {
+                                            if let Some(runs) = c
+                                                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                                                .and_then(|v| v.as_array())
+                                            {
+                                                let s: String = runs
+                                                    .iter()
+                                                    .filter_map(|x| x.get("text").and_then(|t| t.as_str()))
+                                                    .collect();
+                                                let t = s.trim().to_string();
+                                                if !t.is_empty() {
+                                                    cols.push(t);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    let t_name = cols.first().cloned().unwrap_or_default();
+                                    if !t_name.is_empty() {
+                                        let artist = cols.get(1).cloned().unwrap_or_else(|| "YouTube Music".to_string());
+                                        let mut thumb = r
+                                            .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                                            .and_then(|v| v.as_array())
+                                            .and_then(|arr| arr.last())
+                                            .and_then(|t| t.get("url"))
+                                            .and_then(|u| u.as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        if thumb.is_empty() {
+                                            thumb = format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid);
+                                        }
+                                        items.push(json!({
+                                            "videoId": vid,
+                                            "title": t_name,
+                                            "artist": artist,
+                                            "duration": 0,
+                                            "thumbnail": thumb,
+                                            "url": format!("https://www.youtube.com/watch?v={}", vid)
+                                        }));
+                                    }
+                                }
+                                return;
+                            }
+                            for v in obj.values() {
+                                walk_pl(v, seen, items);
+                            }
+                        } else if let Some(arr) = node.as_array() {
+                            for v in arr {
+                                walk_pl(v, seen, items);
+                            }
+                        }
+                    }
+                    walk_pl(&data, &mut seen, &mut items);
+                    if !items.is_empty() {
+                        return Some((title, items));
+                    }
+                }
+            }
+        }
+    }
+
+    // Fallback yt-dlp --flat-playlist
+    let ytdlp = ytdlp_path.to_path_buf();
+    let url = raw_url.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut cmd = Command::new(&ytdlp);
+        cmd.args([
+            "--flat-playlist",
+            "--dump-single-json",
+            "--no-warnings",
+            "--force-ipv4",
+            &url,
+        ]);
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000);
+        let out = cmd.output().ok()?;
+        let data: Value = serde_json::from_slice(&out.stdout).ok()?;
+        let title = data
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Playlist de YouTube")
+            .to_string();
+        let mut items = Vec::new();
+        if let Some(entries) = data.get("entries").and_then(|v| v.as_array()) {
+            for e in entries.iter().take(150) {
+                let vid = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                let t = e.get("title").and_then(|v| v.as_str()).unwrap_or("");
+                if vid.is_empty() || t.is_empty() || t == "[Deleted video]" || t == "[Private video]" {
+                    continue;
+                }
+                let artist = e
+                    .get("uploader")
+                    .or_else(|| e.get("channel"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("YouTube")
+                    .to_string();
+                let dur = e.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0) as u64;
+                items.push(json!({
+                    "videoId": vid,
+                    "title": t,
+                    "artist": artist,
+                    "duration": dur,
+                    "thumbnail": format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid),
+                    "url": format!("https://www.youtube.com/watch?v={}", vid)
+                }));
+            }
+        }
+        if items.is_empty() {
+            None
+        } else {
+            Some((title, items))
+        }
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 pub async fn search_yt_music_artist(client: &reqwest::Client, query: &str) -> Option<Value> {
     let q_clean = query.trim();
     if q_clean.len() < 2 {
