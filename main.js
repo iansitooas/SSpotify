@@ -3091,57 +3091,7 @@ async function resolveFreshAudioStreamUrl(videoId, forceRefresh = false) {
     return mem;
   }
 
-  // 1. Vía rápida: YouTube InnerTube (IOS) -> URL directa de googlevideo.com en ~0.3s
-  try {
-    const pRes = await postJsonHttps(
-      'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-      {
-        context: {
-          client: {
-            clientName: 'IOS',
-            clientVersion: '20.10.4',
-            deviceMake: 'Apple',
-            deviceModel: 'iPhone16,2',
-            osName: 'iPhone',
-            osVersion: '18.3.2.22D82'
-          }
-        },
-        videoId,
-        contentCheckOk: true,
-        racyCheckOk: true
-      },
-      { 'User-Agent': INNERTUBE_IOS_UA },
-      8000
-    );
-    if (pRes.status === 200) {
-      const pj = JSON.parse(pRes.raw);
-      const formats = pj?.streamingData?.adaptiveFormats || [];
-      const audioFmts = formats.filter(
-        (f) => f && f.url && String(f.mimeType || '').startsWith('audio/')
-      );
-      if (audioFmts.length) {
-        // Priorizar WebM/Opus (itag 251, 100% nativo en Electron sin codecs propietarios) y mayor bitrate
-        audioFmts.sort((a, b) => {
-          const aWebm = String(a.mimeType || '').includes('audio/webm') ? 1 : 0;
-          const bWebm = String(b.mimeType || '').includes('audio/webm') ? 1 : 0;
-          if (aWebm !== bWebm) return bWebm - aWebm;
-          return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
-        });
-        const best = audioFmts[0];
-        const info = {
-          url: best.url,
-          mimeType: String(best.mimeType || 'audio/webm').split(';')[0].trim(),
-          userAgent: INNERTUBE_IOS_UA,
-          contentLength: Number(best.contentLength) || 0,
-          time: Date.now()
-        };
-        streamUrlMemCache.set(videoId, info);
-        return info;
-      }
-    }
-  } catch {}
-
-  // 2. Respaldo automático: yt-dlp -g (priorizando webm/opus nativo en Electron)
+  // 1. Resolver URL fresca WebM/Opus (206 Range compatible con Electron) vía yt-dlp -g
   try {
     await ensureYtDlp(() => {});
     const directUrl = await new Promise((resolve) => {
@@ -3169,7 +3119,8 @@ async function resolveFreshAudioStreamUrl(videoId, forceRefresh = false) {
       const info = {
         url: directUrl,
         mimeType: 'audio/webm',
-        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         contentLength: 0,
         time: Date.now()
       };
