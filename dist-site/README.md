@@ -1,6 +1,6 @@
-# SSpotify — Descarga Oficial (Android & Windows)
+# Flux — Descarga Oficial (Android & Windows)
 
-Descarga e instala **SSpotify v2.0 (Tauri v2 + Rust & Android)** en **1 solo clic**, sin necesidad de programar ni configurar nada.
+Descarga e instala **Flux v2.2 (Tauri v2 + Rust & Android)** en **1 solo clic**, sin necesidad de programar ni configurar nada.
 
 ---
 

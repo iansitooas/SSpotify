@@ -1,6 +1,6 @@
-# SSpotify v2.0 (Tauri v2 + Rust & Android)
+# Flux v2.2 (Tauri v2 + Rust & Android)
 
-Reproductor de música en **streaming instantáneo** con interfaz estilo **Liner**, backend nativo en **Rust** (~45 MB de RAM, binario de ~8.6 MB), caché automática LRU de 3 GB, opción **offline** por canción o playlist, letras sincronizadas y **Discord Rich Presence** nativo.
+**Pure speed, pure sound.** Reproductor de música en **streaming instantáneo** con interfaz estilo **Liner**, backend nativo en **Rust** (~45 MB de RAM, binario de ~8.6 MB), caché automática LRU de 3 GB, opción **offline** por canción o playlist, playlists de Spotify/YouTube sin límite de 100 canciones, teclas multimedia globales, System Tray, letras sincronizadas, Jam en vivo y **Discord Rich Presence** nativo.
 
 ---
 

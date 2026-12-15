@@ -134,7 +134,7 @@
     const dragZone = document.createElement('div');
     dragZone.style.cssText = 'flex:1;height:100%;display:flex;align-items:center;gap:8px;cursor:default;';
     dragZone.innerHTML =
-      '<span style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.34);letter-spacing:0.08em;">SSPOTIFY</span>';
+      '<span style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.34);letter-spacing:0.12em;">FLUX</span>';
     dragZone.addEventListener('mousedown', (e) => {
       if (e.buttons === 1) {
         if (e.detail === 2) getWin()?.toggleMaximize?.();

@@ -128,15 +128,15 @@ impl DiscordRpc {
             st.last_hash = hash;
 
             let mut assets = json!({
-                "large_text": "SSpotify",
-                "small_text": if playing { "Reproduciendo en SSpotify" } else { "En pausa" }
+                "large_text": "Flux",
+                "small_text": if playing { "Reproduciendo en Flux" } else { "En pausa" }
             });
             if cover_url.starts_with("http://") || cover_url.starts_with("https://") {
                 assets["large_image"] = json!(cover_url);
             }
 
             let mut activity = json!({
-                "name": "SSpotify",
+                "name": "Flux",
                 "type": 2,
                 "details": details,
                 "state": state_text,

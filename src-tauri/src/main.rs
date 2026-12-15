@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.1.5";
+const APP_VERSION: &str = "2.2.0";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -1128,7 +1128,7 @@ fn presence_update(app: AppHandle, ctx: State<Arc<AppCtx>>, data: Value) -> Valu
 
     if let Ok(mut np) = ctx.proxy.now_playing.lock() {
         *np = NowPlayingState {
-            app: "SSpotify".to_string(),
+            app: "Flux".to_string(),
             version: APP_VERSION.to_string(),
             playing,
             status: if title.is_empty() {
@@ -1405,7 +1405,7 @@ fn main() {
         url_cache: Mutex::new(HashMap::new()),
         bg_downloads: Mutex::new(HashSet::new()),
         now_playing: Mutex::new(NowPlayingState {
-            app: "SSpotify".to_string(),
+            app: "Flux".to_string(),
             version: APP_VERSION.to_string(),
             status: "idle".to_string(),
             ..Default::default()
@@ -1464,19 +1464,19 @@ fn main() {
             }
 
             // Icono en la bandeja del sistema (System Tray) con controles rápidos
-            let show_item = MenuItem::with_id(app, "tray_show", "Mostrar / Ocultar SSpotify", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "tray_show", "Mostrar / Ocultar Flux", true, None::<&str>)?;
             let play_item = MenuItem::with_id(app, "tray_play_pause", "Reproducir / Pausar", true, None::<&str>)?;
             let next_item = MenuItem::with_id(app, "tray_next", "Siguiente canción", true, None::<&str>)?;
             let prev_item = MenuItem::with_id(app, "tray_prev", "Canción anterior", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de SSpotify", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "tray_quit", "Salir de Flux", true, None::<&str>)?;
             let tray_menu = Menu::with_items(
                 app,
                 &[&show_item, &play_item, &next_item, &prev_item, &quit_item],
             )?;
 
-            let mut tray_builder = TrayIconBuilder::with_id("sspotify-tray")
+            let mut tray_builder = TrayIconBuilder::with_id("flux-tray")
                 .menu(&tray_menu)
-                .tooltip("SSpotify")
+                .tooltip("Flux")
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tray_show" => {
