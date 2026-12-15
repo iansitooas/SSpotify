@@ -1782,7 +1782,7 @@ function startMobileCompanionServer() {
       res.end('Página no encontrada');
     });
 
-    mobileServer.listen(MOBILE_PORT, () => {
+    mobileServer.listen(MOBILE_PORT, '0.0.0.0', () => {
       console.log(`[Mobile Server] Disponible en http://${getLocalIpAddress()}:${MOBILE_PORT}`);
     });
   } catch (err) {
@@ -3120,17 +3120,17 @@ async function resolveFreshAudioStreamUrl(videoId, forceRefresh = false) {
         (f) => f && f.url && String(f.mimeType || '').startsWith('audio/')
       );
       if (audioFmts.length) {
-        // Priorizar AAC/mp4 (mejor compatibilidad Range/seeking en Chromium) o mayor bitrate
+        // Priorizar WebM/Opus (itag 251, 100% nativo en Electron sin codecs propietarios) y mayor bitrate
         audioFmts.sort((a, b) => {
-          const aMp4 = String(a.mimeType || '').includes('audio/mp4') ? 1 : 0;
-          const bMp4 = String(b.mimeType || '').includes('audio/mp4') ? 1 : 0;
-          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          const aWebm = String(a.mimeType || '').includes('audio/webm') ? 1 : 0;
+          const bWebm = String(b.mimeType || '').includes('audio/webm') ? 1 : 0;
+          if (aWebm !== bWebm) return bWebm - aWebm;
           return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
         });
         const best = audioFmts[0];
         const info = {
           url: best.url,
-          mimeType: String(best.mimeType || 'audio/mp4').split(';')[0].trim(),
+          mimeType: String(best.mimeType || 'audio/webm').split(';')[0].trim(),
           userAgent: INNERTUBE_IOS_UA,
           contentLength: Number(best.contentLength) || 0,
           time: Date.now()
@@ -3141,14 +3141,14 @@ async function resolveFreshAudioStreamUrl(videoId, forceRefresh = false) {
     }
   } catch {}
 
-  // 2. Respaldo automático: yt-dlp -g
+  // 2. Respaldo automático: yt-dlp -g (priorizando webm/opus nativo en Electron)
   try {
     await ensureYtDlp(() => {});
     const directUrl = await new Promise((resolve) => {
       const args = [
         '-g',
         '-f',
-        'bestaudio[ext=m4a]/bestaudio',
+        'bestaudio[ext=webm]/bestaudio',
         '--no-playlist',
         '--no-check-certificates',
         `https://www.youtube.com/watch?v=${videoId}`
@@ -3168,7 +3168,7 @@ async function resolveFreshAudioStreamUrl(videoId, forceRefresh = false) {
     if (directUrl) {
       const info = {
         url: directUrl,
-        mimeType: 'audio/mp4',
+        mimeType: 'audio/webm',
         userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
         contentLength: 0,
         time: Date.now()
@@ -3188,9 +3188,9 @@ async function handleStreamProxyRequest(req, res, videoId, opts = {}) {
     return;
   }
 
-  // 1. Si ya está en la caché local automática LRU, servir al instante desde disco (funciona offline)
+  // 1. Si ya está en la caché local automática LRU (y es webm/mp3 compatible con Electron), servir al instante desde disco
   const cached = !opts.forceRefresh ? getCachedStreamFile(videoId) : null;
-  if (cached && fs.existsSync(cached.fullPath)) {
+  if (cached && fs.existsSync(cached.fullPath) && !/\.m4a$/i.test(cached.fileName || '')) {
     const stat = fs.statSync(cached.fullPath);
     const totalSize = stat.size;
     const mimeType = cached.mimeType || 'audio/mp4';
