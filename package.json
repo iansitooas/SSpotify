@@ -1,11 +1,12 @@
 {
   "name": "sspotify-desktop",
-  "version": "1.6.5",
-  "description": "Aplicación de escritorio para descargar música en MP3 (YouTube y Spotify) y reproductor offline",
+  "version": "2.0.0",
+  "description": "SSpotify — Reproductor de música en streaming estilo Liner (Tauri + Rust)",
   "author": "SSpotify",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "src-tauri\\target\\release\\sspotify.exe",
+    "start:electron": "electron ."
   },
   "devDependencies": {
     "electron": "^35.0.0"

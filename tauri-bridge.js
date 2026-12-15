@@ -1,0 +1,157 @@
+// Puente automático Tauri v2 -> window.soundVault (permite correr el mismo UI Liner en Rust + WebView2)
+(function initTauriBridge() {
+  if (window.soundVault || !window.__TAURI__) return;
+
+  const { invoke } = window.__TAURI__.core;
+  const { listen } = window.__TAURI__.event;
+  const getWin = () =>
+    window.__TAURI__?.window?.getCurrentWindow
+      ? window.__TAURI__.window.getCurrentWindow()
+      : null;
+
+  window.__IS_TAURI__ = true;
+
+  window.soundVault = {
+    getLibrary: () => invoke('library_get'),
+    setTitleBarOverlay: () => Promise.resolve({ ok: true }),
+    analyzeSource: (query) => invoke('source_analyze', { query }),
+    startDownload: (payload) =>
+      invoke('download_start', {
+        items: payload?.items || [],
+        playlistName: payload?.playlistName || ''
+      }),
+    cancelDownload: () => invoke('download_cancel'),
+    createPlaylist: (data) =>
+      invoke('playlist_create', {
+        name: data?.name || 'Playlist',
+        description: data?.description || '',
+        coverPath: data?.coverPath || ''
+      }),
+    setPlaylistCover: (data) =>
+      invoke('playlist_set_cover', {
+        playlistId: data?.playlistId || '',
+        coverPath: data?.coverPath || ''
+      }),
+    exportPlaylistCode: (playlistId) => invoke('playlist_export_code', { playlistId }),
+    deletePlaylist: (playlistId) => invoke('playlist_delete', { playlistId }),
+    toggleTrackInPlaylist: (data) =>
+      invoke('playlist_toggle_track', {
+        playlistId: data?.playlistId || '',
+        trackId: data?.trackId || ''
+      }),
+    addStreamTrackToPlaylist: (data) =>
+      invoke('playlist_add_stream_track', {
+        playlistId: data?.playlistId || '',
+        item: data?.item || {}
+      }),
+    deleteTrack: (data) =>
+      invoke('track_delete', {
+        trackId: data?.trackId || '',
+        deleteFile: Boolean(data?.deleteFile)
+      }),
+    reorderPlaylistTracks: (data) =>
+      invoke('playlist_reorder_tracks', {
+        playlistId: data?.playlistId || '',
+        fromIndex: data?.fromIndex || 0,
+        toIndex: data?.toIndex || 0
+      }),
+    reorderLibraryTracks: (data) =>
+      invoke('library_reorder_tracks', {
+        fromIndex: data?.fromIndex || 0,
+        toIndex: data?.toIndex || 0
+      }),
+    pickImageFile: (prefix) => invoke('image_pick_file', { prefix: prefix || 'img' }),
+    updateProfile: (data) =>
+      invoke('profile_update', {
+        username: data?.username || null,
+        avatarPath: data?.avatarPath || null
+      }),
+    publishJamEvent: () => Promise.resolve({ ok: false }),
+    getUpdaterInfo: () => invoke('updater_get_info'),
+    saveUpdaterConfig: () => Promise.resolve({ ok: true }),
+    checkForUpdates: () => invoke('updater_check'),
+    applyUpdate: () => Promise.resolve({ ok: false }),
+    restartApp: () => Promise.resolve({ ok: true }),
+    pushUpdateToGithub: () => Promise.resolve({ ok: false }),
+    openDownloadsFolder: () => invoke('folder_open_downloads'),
+    showInExplorer: (filePath) => invoke('folder_show_in_explorer', { filePath }),
+    importLocalMp3s: () => invoke('folder_import_local_mp3s'),
+    resolveStreamUrl: (track, opts) =>
+      invoke('stream_resolve', {
+        track: track || {},
+        forceRefresh: Boolean(opts?.forceRefresh)
+      }),
+    getRecommendations: (data) =>
+      invoke('recommend_get', {
+        title: data?.title || '',
+        artist: data?.artist || '',
+        excludeTitles: data?.excludeTitles || []
+      }),
+    fetchLyrics: (data) =>
+      invoke('lyrics_fetch', {
+        title: data?.title || '',
+        artist: data?.artist || ''
+      }),
+    onDownloadProgress: (callback) => {
+      let unlisten = null;
+      listen('download:progress', (ev) => callback(ev.payload)).then((fn) => {
+        unlisten = fn;
+      });
+      return () => {
+        if (unlisten) unlisten();
+      };
+    },
+    onMediaKey: () => () => {},
+    getMobileInfo: () => invoke('mobile_get_info'),
+    openExternal: (url) => invoke('shell_open_external', { url }),
+    updatePresence: (data) => invoke('presence_update', { data: data || {} })
+  };
+
+  // Barra superior minimalista con arrastre y botones nativos estilo Liner para Tauri frameless
+  document.addEventListener('DOMContentLoaded', () => {
+    const bar = document.createElement('div');
+    bar.id = 'tauriTitlebarStrip';
+    bar.style.cssText =
+      'position:fixed;top:0;left:0;right:0;height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 14px;z-index:9999;user-select:none;background:transparent;';
+
+    const dragZone = document.createElement('div');
+    dragZone.style.cssText = 'flex:1;height:100%;display:flex;align-items:center;gap:8px;cursor:default;';
+    dragZone.innerHTML =
+      '<span style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.38);letter-spacing:0.06em;">SSPOTIFY</span>';
+    dragZone.addEventListener('mousedown', (e) => {
+      if (e.buttons === 1) {
+        if (e.detail === 2) getWin()?.toggleMaximize?.();
+        else getWin()?.startDragging?.();
+      }
+    });
+
+    const controls = document.createElement('div');
+    controls.style.cssText = 'display:flex;align-items:center;gap:2px;';
+    const mkBtn = (label, title, hoverBg, onClick) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.title = title;
+      b.textContent = label;
+      b.style.cssText =
+        'width:36px;height:26px;border:none;border-radius:7px;background:transparent;color:#a8a8b3;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:background 0.12s,color 0.12s;';
+      b.onmouseenter = () => {
+        b.style.background = hoverBg;
+        b.style.color = '#ffffff';
+      };
+      b.onmouseleave = () => {
+        b.style.background = 'transparent';
+        b.style.color = '#a8a8b3';
+      };
+      b.onclick = onClick;
+      return b;
+    };
+
+    controls.appendChild(mkBtn('─', 'Minimizar', 'rgba(255,255,255,0.08)', () => getWin()?.minimize?.()));
+    controls.appendChild(mkBtn('□', 'Maximizar', 'rgba(255,255,255,0.08)', () => getWin()?.toggleMaximize?.()));
+    controls.appendChild(mkBtn('✕', 'Cerrar', 'rgba(239,68,68,0.85)', () => getWin()?.close?.()));
+
+    bar.appendChild(dragZone);
+    bar.appendChild(controls);
+    document.body.appendChild(bar);
+  });
+})();

@@ -1,0 +1,31 @@
+[package]
+name = "sspotify"
+version = "2.0.0"
+description = "SSpotify — Reproductor de música en streaming estilo Liner"
+authors = ["SSpotify"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+axum = "0.7"
+tower-http = { version = "0.5", features = ["cors"] }
+urlencoding = "2"
+dirs = "5"
+futures-util = "0.3"
+tokio-util = { version = "0.7", features = ["io"] }
+base64 = "0.22"
+flate2 = "1"
+rfd = "0.15"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

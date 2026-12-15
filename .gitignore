@@ -13,3 +13,7 @@ log.txt
 
 *.apk
 dist-apk/
+
+src-tauri/target/
+tauri-dist/
+dist-win/

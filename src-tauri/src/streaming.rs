@@ -1,0 +1,660 @@
+use axum::{
+    body::Body,
+    extract::{Path as AxumPath, Query, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Json, Router,
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+use tokio_util::io::ReaderStream;
+use tower_http::cors::{Any, CorsLayer};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+pub const PROXY_PORT: u16 = 4848;
+const DEFAULT_CACHE_LIMIT_MB: u64 = 3072;
+const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct CachedStreamEntry {
+    pub file_name: String,
+    pub mime_type: String,
+    pub size: u64,
+    pub last_played_at: u64,
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(Clone)]
+pub struct MemStreamUrl {
+    pub url: String,
+    pub mime_type: String,
+    pub fetched_at: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct NowPlayingState {
+    pub app: String,
+    pub version: String,
+    pub playing: bool,
+    pub status: String,
+    #[serde(rename = "trackId")]
+    pub track_id: String,
+    pub title: String,
+    pub artist: String,
+    pub display: String,
+    #[serde(rename = "currentTime")]
+    pub current_time: u64,
+    pub duration: u64,
+    #[serde(rename = "coverUrl")]
+    pub cover_url: String,
+    #[serde(rename = "progressPercent")]
+    pub progress_percent: f64,
+}
+
+pub struct ProxySharedState {
+    pub http: reqwest::Client,
+    pub cache_dir: PathBuf,
+    pub covers_dir: PathBuf,
+    pub ytdlp_path: PathBuf,
+    pub url_cache: Mutex<HashMap<String, MemStreamUrl>>,
+    pub bg_downloads: Mutex<HashSet<String>>,
+    pub now_playing: Mutex<NowPlayingState>,
+    pub library_file: PathBuf,
+}
+
+impl ProxySharedState {
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    fn index_path(&self) -> PathBuf {
+        self.cache_dir.join("index.json")
+    }
+
+    pub fn load_cache_index(&self) -> HashMap<String, CachedStreamEntry> {
+        let _ = fs::create_dir_all(&self.cache_dir);
+        fs::read_to_string(self.index_path())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_cache_index(&self, idx: &HashMap<String, CachedStreamEntry>) {
+        let _ = fs::create_dir_all(&self.cache_dir);
+        if let Ok(s) = serde_json::to_string_pretty(idx) {
+            let _ = fs::write(self.index_path(), s);
+        }
+    }
+
+    pub fn get_cached_file(&self, video_id: &str) -> Option<(PathBuf, CachedStreamEntry)> {
+        let mut idx = self.load_cache_index();
+        let entry = idx.get_mut(video_id)?;
+        let full = self.cache_dir.join(&entry.file_name);
+        if !full.exists() {
+            idx.remove(video_id);
+            self.save_cache_index(&idx);
+            return None;
+        }
+        entry.last_played_at = Self::now_ms();
+        let cloned = entry.clone();
+        self.save_cache_index(&idx);
+        Some((full, cloned))
+    }
+
+    pub fn enforce_lru_limit(&self) {
+        let limit_bytes = DEFAULT_CACHE_LIMIT_MB * 1024 * 1024;
+        let mut idx = self.load_cache_index();
+        let mut items: Vec<(String, PathBuf, u64, u64)> = Vec::new();
+        let mut total: u64 = 0;
+
+        for (vid, meta) in idx.iter() {
+            let fp = self.cache_dir.join(&meta.file_name);
+            if fp.exists() {
+                let sz = fs::metadata(&fp).map(|m| m.len()).unwrap_or(meta.size);
+                total += sz;
+                items.push((vid.clone(), fp, sz, meta.last_played_at));
+            }
+        }
+        if total <= limit_bytes {
+            return;
+        }
+        items.sort_by_key(|x| x.3);
+        for (vid, fp, sz, _) in items {
+            if total <= limit_bytes {
+                break;
+            }
+            let _ = fs::remove_file(&fp);
+            idx.remove(&vid);
+            total = total.saturating_sub(sz);
+        }
+        self.save_cache_index(&idx);
+    }
+
+    pub async fn resolve_fresh_stream_url(
+        &self,
+        video_id: &str,
+        force_refresh: bool,
+    ) -> Option<MemStreamUrl> {
+        let now = Self::now_ms();
+        if !force_refresh {
+            if let Ok(cache) = self.url_cache.lock() {
+                if let Some(m) = cache.get(video_id) {
+                    if now.saturating_sub(m.fetched_at) < 2 * 60 * 60 * 1000 {
+                        return Some(m.clone());
+                    }
+                }
+            }
+        }
+
+        let ytdlp = self.ytdlp_path.clone();
+        let vid = video_id.to_string();
+        let resolved_url = tokio::task::spawn_blocking(move || {
+            let mut cmd = Command::new(&ytdlp);
+            cmd.args([
+                "-g",
+                "-f",
+                "bestaudio[ext=webm]/bestaudio",
+                "--no-playlist",
+                "--no-check-certificates",
+                &format!("https://www.youtube.com/watch?v={}", vid),
+            ]);
+            #[cfg(windows)]
+            cmd.creation_flags(0x08000000);
+            let out = cmd.output().ok()?;
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            stdout
+                .lines()
+                .map(|l| l.trim())
+                .find(|l| l.starts_with("http"))
+                .map(|s| s.to_string())
+        })
+        .await
+        .ok()
+        .flatten()?;
+
+        let info = MemStreamUrl {
+            url: resolved_url,
+            mime_type: "audio/webm".to_string(),
+            fetched_at: Self::now_ms(),
+        };
+        if let Ok(mut cache) = self.url_cache.lock() {
+            cache.insert(video_id.to_string(), info.clone());
+        }
+        Some(info)
+    }
+}
+
+pub fn parse_duration_to_sec(text: &str) -> u64 {
+    let parts: Vec<&str> = text.trim().split(':').collect();
+    match parts.len() {
+        2 => {
+            let m: u64 = parts[0].parse().unwrap_or(0);
+            let s: u64 = parts[1].parse().unwrap_or(0);
+            m * 60 + s
+        }
+        3 => {
+            let h: u64 = parts[0].parse().unwrap_or(0);
+            let m: u64 = parts[1].parse().unwrap_or(0);
+            let s: u64 = parts[2].parse().unwrap_or(0);
+            h * 3600 + m * 60 + s
+        }
+        _ => 0,
+    }
+}
+
+pub async fn search_yt_music_innertube(
+    client: &reqwest::Client,
+    query: &str,
+    limit: usize,
+) -> Vec<Value> {
+    let body = json!({
+        "context": {
+            "client": {
+                "clientName": "WEB_REMIX",
+                "clientVersion": "1.20241120.01.00",
+                "hl": "es",
+                "gl": "AR"
+            }
+        },
+        "query": query.trim(),
+        "params": "EgWKAQIIAWoMEAMQBBAJEAoQBRAV"
+    });
+
+    let resp = match client
+        .post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false")
+        .header("User-Agent", CHROME_UA)
+        .header("Origin", "https://music.youtube.com")
+        .json(&body)
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r,
+        _ => return vec![],
+    };
+
+    let data: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(_) => return vec![],
+    };
+
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+
+    fn walk(
+        node: &Value,
+        query: &str,
+        limit: usize,
+        seen: &mut HashSet<String>,
+        items: &mut Vec<Value>,
+    ) {
+        if items.len() >= limit {
+            return;
+        }
+        if let Some(obj) = node.as_object() {
+            if let Some(r) = obj.get("musicResponsiveListItemRenderer") {
+                let vid = r
+                    .pointer("/playlistItemData/videoId")
+                    .or_else(|| r.pointer("/overlay/musicItemThumbnailOverlayRenderer/content/musicPlayButtonRenderer/playNavigationEndpoint/watchEndpoint/videoId"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                if !vid.is_empty() && seen.insert(vid.to_string()) {
+                    let mut cols: Vec<String> = Vec::new();
+                    if let Some(fc) = r.get("flexColumns").and_then(|v| v.as_array()) {
+                        for c in fc {
+                            if let Some(runs) = c
+                                .pointer("/musicResponsiveListItemFlexColumnRenderer/text/runs")
+                                .and_then(|v| v.as_array())
+                            {
+                                let s: String = runs
+                                    .iter()
+                                    .filter_map(|x| x.get("text").and_then(|t| t.as_str()))
+                                    .collect();
+                                let t = s.trim().to_string();
+                                if !t.is_empty() {
+                                    cols.push(t);
+                                }
+                            }
+                        }
+                    }
+                    let title = cols.first().cloned().unwrap_or_else(|| query.to_string());
+                    let sub = cols.get(1).cloned().unwrap_or_default();
+                    let mut duration = 0u64;
+                    let mut artist = String::new();
+                    for part in sub.split('•').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                        let sec = parse_duration_to_sec(part);
+                        if sec > 0 {
+                            duration = sec;
+                        } else if artist.is_empty()
+                            && !matches!(
+                                part.to_lowercase().as_str(),
+                                "canción" | "song" | "video" | "álbum" | "album"
+                            )
+                            && !(part.len() == 4 && part.chars().all(|c| c.is_ascii_digit()))
+                        {
+                            artist = part.to_string();
+                        }
+                    }
+                    if artist.is_empty() {
+                        artist = "YouTube Music".to_string();
+                    }
+
+                    let mut thumb = r
+                        .pointer("/thumbnail/musicThumbnailRenderer/thumbnail/thumbnails")
+                        .and_then(|v| v.as_array())
+                        .and_then(|arr| arr.last())
+                        .and_then(|t| t.get("url"))
+                        .and_then(|u| u.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if let Some(pos) = thumb.find("=w") {
+                        thumb = format!("{}=w544-h544-l90-rj", &thumb[..pos]);
+                    }
+                    if thumb.is_empty() {
+                        thumb = format!("https://i.ytimg.com/vi/{}/hqdefault.jpg", vid);
+                    }
+
+                    items.push(json!({
+                        "videoId": vid,
+                        "title": title,
+                        "artist": artist,
+                        "duration": duration,
+                        "thumbnail": thumb,
+                        "url": format!("https://www.youtube.com/watch?v={}", vid)
+                    }));
+                }
+                return;
+            }
+            for v in obj.values() {
+                walk(v, query, limit, seen, items);
+                if items.len() >= limit {
+                    break;
+                }
+            }
+        } else if let Some(arr) = node.as_array() {
+            for v in arr {
+                walk(v, query, limit, seen, items);
+                if items.len() >= limit {
+                    break;
+                }
+            }
+        }
+    }
+
+    walk(&data, query, limit, &mut seen, &mut items);
+    items
+}
+
+#[derive(Deserialize)]
+struct StreamQuery {
+    refresh: Option<String>,
+    title: Option<String>,
+    artist: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LocalFileQuery {
+    path: String,
+}
+
+async fn serve_file_with_range(file_path: PathBuf, mime: &str, headers: &HeaderMap) -> Response {
+    let mut file = match tokio::fs::File::open(&file_path).await {
+        Ok(f) => f,
+        Err(_) => return (StatusCode::NOT_FOUND, "Not found").into_response(),
+    };
+    let total_size = match file.metadata().await {
+        Ok(m) => m.len(),
+        Err(_) => return (StatusCode::NOT_FOUND, "Not found").into_response(),
+    };
+
+    if let Some(range_hdr) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        if let Some(spec) = range_hdr.strip_prefix("bytes=") {
+            let first_range = spec.split(',').next().unwrap_or("").trim();
+            let parts: Vec<&str> = first_range.split('-').collect();
+            let start: u64 = parts.first().and_then(|s| s.parse().ok()).unwrap_or(0);
+            let end: u64 = parts
+                .get(1)
+                .and_then(|s| if s.is_empty() { None } else { s.parse().ok() })
+                .unwrap_or(total_size.saturating_sub(1))
+                .min(total_size.saturating_sub(1));
+
+            if start < total_size && end >= start {
+                let len = end - start + 1;
+                if file.seek(std::io::SeekFrom::Start(start)).await.is_ok() {
+                    let limited = file.take(len);
+                    let stream = ReaderStream::new(limited);
+                    return Response::builder()
+                        .status(StatusCode::PARTIAL_CONTENT)
+                        .header(header::CONTENT_TYPE, mime)
+                        .header(header::ACCEPT_RANGES, "bytes")
+                        .header(header::CONTENT_LENGTH, len.to_string())
+                        .header(
+                            header::CONTENT_RANGE,
+                            format!("bytes {}-{}/{}", start, end, total_size),
+                        )
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .body(Body::from_stream(stream))
+                        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+                }
+            }
+        }
+    }
+
+    let stream = ReaderStream::new(file);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CONTENT_LENGTH, total_size.to_string())
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn spawn_bg_cache_download(
+    state: Arc<ProxySharedState>,
+    video_id: String,
+    stream_url: String,
+    mime: String,
+    title: String,
+    artist: String,
+) {
+    {
+        let mut active = match state.bg_downloads.lock() {
+            Ok(g) => g,
+            Err(_) => return,
+        };
+        if active.contains(&video_id) {
+            return;
+        }
+        active.insert(video_id.clone());
+    }
+
+    tokio::spawn(async move {
+        let _ = fs::create_dir_all(&state.cache_dir);
+        let ext = if mime.contains("webm") { "webm" } else { "mp3" };
+        let final_name = format!("{}.{}", video_id, ext);
+        let part_path = state.cache_dir.join(format!("{}.part", video_id));
+        let final_path = state.cache_dir.join(&final_name);
+
+        let res = state
+            .http
+            .get(&stream_url)
+            .header("User-Agent", CHROME_UA)
+            .send()
+            .await;
+
+        if let Ok(resp) = res {
+            if resp.status().is_success() {
+                if let Ok(mut out) = tokio::fs::File::create(&part_path).await {
+                    let mut stream = resp.bytes_stream();
+                    let mut written: u64 = 0;
+                    let mut ok = true;
+                    while let Some(chunk) = stream.next().await {
+                        match chunk {
+                            Ok(bytes) => {
+                                if out.write_all(&bytes).await.is_err() {
+                                    ok = false;
+                                    break;
+                                }
+                                written += bytes.len() as u64;
+                            }
+                            Err(_) => {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    let _ = out.flush().await;
+                    drop(out);
+                    if ok && written > 40_000 {
+                        if fs::rename(&part_path, &final_path).is_ok() {
+                            let mut idx = state.load_cache_index();
+                            idx.insert(
+                                video_id.clone(),
+                                CachedStreamEntry {
+                                    file_name: final_name,
+                                    mime_type: mime,
+                                    size: written,
+                                    last_played_at: ProxySharedState::now_ms(),
+                                    title,
+                                    artist,
+                                },
+                            );
+                            state.save_cache_index(&idx);
+                            state.enforce_lru_limit();
+                        }
+                    } else {
+                        let _ = fs::remove_file(&part_path);
+                    }
+                }
+            }
+        }
+
+        if let Ok(mut active) = state.bg_downloads.lock() {
+            active.remove(&video_id);
+        }
+    });
+}
+
+async fn handle_stream_proxy(
+    State(state): State<Arc<ProxySharedState>>,
+    AxumPath(raw_vid): AxumPath<String>,
+    Query(q): Query<StreamQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let vid: String = raw_vid
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .collect();
+    if vid.is_empty() {
+        return (StatusCode::BAD_REQUEST, "Missing videoId").into_response();
+    }
+    let force_refresh = q.refresh.as_deref() == Some("1");
+
+    if !force_refresh {
+        if let Some((fp, meta)) = state.get_cached_file(&vid) {
+            return serve_file_with_range(fp, &meta.mime_type, &headers).await;
+        }
+    }
+
+    let info = match state.resolve_fresh_stream_url(&vid, force_refresh).await {
+        Some(i) => i,
+        None => return (StatusCode::BAD_GATEWAY, "Stream unavailable").into_response(),
+    };
+
+    spawn_bg_cache_download(
+        state.clone(),
+        vid.clone(),
+        info.url.clone(),
+        info.mime_type.clone(),
+        q.title.unwrap_or_default(),
+        q.artist.unwrap_or_default(),
+    );
+
+    let mut req = state.http.get(&info.url).header("User-Agent", CHROME_UA);
+    if let Some(r) = headers.get(header::RANGE) {
+        req = req.header(header::RANGE, r);
+    }
+
+    let up_res = match req.send().await {
+        Ok(r) => r,
+        Err(_) => return (StatusCode::BAD_GATEWAY, "Upstream error").into_response(),
+    };
+
+    let status = StatusCode::from_u16(up_res.status().as_u16()).unwrap_or(StatusCode::OK);
+    let mut builder = Response::builder()
+        .status(status)
+        .header(
+            header::CONTENT_TYPE,
+            up_res
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or(&info.mime_type),
+        )
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+
+    if let Some(cl) = up_res.headers().get(header::CONTENT_LENGTH) {
+        builder = builder.header(header::CONTENT_LENGTH, cl);
+    }
+    if let Some(cr) = up_res.headers().get(header::CONTENT_RANGE) {
+        builder = builder.header(header::CONTENT_RANGE, cr);
+    }
+
+    builder
+        .body(Body::from_stream(up_res.bytes_stream()))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn handle_local_file(Query(q): Query<LocalFileQuery>, headers: HeaderMap) -> Response {
+    let p = PathBuf::from(&q.path);
+    if !p.exists() {
+        return (StatusCode::NOT_FOUND, "File not found").into_response();
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "mp3" => "audio/mpeg",
+        "webm" => "audio/webm",
+        "m4a" => "audio/mp4",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "flac" => "audio/flac",
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        _ => "application/octet-stream",
+    };
+    serve_file_with_range(p, mime, &headers).await
+}
+
+async fn handle_now_playing(State(state): State<Arc<ProxySharedState>>) -> impl IntoResponse {
+    let np = state
+        .now_playing
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    Json(np)
+}
+
+async fn handle_api_library(State(state): State<Arc<ProxySharedState>>) -> impl IntoResponse {
+    let raw = fs::read_to_string(&state.library_file).unwrap_or_else(|_| "{}".to_string());
+    let val: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({}));
+    Json(val)
+}
+
+async fn handle_cover(
+    State(state): State<Arc<ProxySharedState>>,
+    AxumPath(name): AxumPath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let safe_name = std::path::Path::new(&name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    let fp = state.covers_dir.join(safe_name);
+    serve_file_with_range(fp, "image/jpeg", &headers).await
+}
+
+pub fn start_proxy_server(state: Arc<ProxySharedState>) {
+    tokio::spawn(async move {
+        let cors = CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any);
+        let app = Router::new()
+            .route("/stream-proxy/:video_id", get(handle_stream_proxy))
+            .route("/local-file", get(handle_local_file))
+            .route("/api/now-playing", get(handle_now_playing))
+            .route("/now-playing", get(handle_now_playing))
+            .route("/status", get(handle_now_playing))
+            .route("/api/library", get(handle_api_library))
+            .route("/cover/:name", get(handle_cover))
+            .layer(cors)
+            .with_state(state);
+
+        if let Ok(listener) = tokio::net::TcpListener::bind(("0.0.0.0", PROXY_PORT)).await {
+            let _ = axum::serve(listener, app).await;
+        }
+    });
+}

@@ -112,6 +112,9 @@ function formatDuration(sec) {
 function toFileUrl(filePath) {
   if (!filePath) return '';
   if (filePath.startsWith('http://') || filePath.startsWith('https://')) return filePath;
+  if (window.__IS_TAURI__) {
+    return `http://127.0.0.1:4848/local-file?path=${encodeURIComponent(filePath)}`;
+  }
   const normalized = filePath.replace(/\\/g, '/');
   return encodeURI(`file:///${normalized}`).replace(/#/g, '%23');
 }

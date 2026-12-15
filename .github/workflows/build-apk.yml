@@ -66,7 +66,7 @@ jobs:
           fi
 
   build-windows:
-    name: Compilar Windows (SSpotify-Setup.exe)
+    name: Compilar Windows (Tauri + Rust SSpotify-Setup.exe)
     runs-on: windows-latest
 
     steps:
@@ -78,8 +78,20 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Instalar dependencias Electron
-        run: npm install --no-audit --no-fund
+      - name: Configurar Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Rust (Cargo)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Preparar Frontend (tauri-dist)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "tauri-dist\assets" | Out-Null
+          Copy-Item -Force index.html, styles.css, renderer.js, tauri-bridge.js "tauri-dist\"
+          Copy-Item -Force assets\icon.png "tauri-dist\assets\"
 
       - name: Descargar yt-dlp.exe y ffmpeg.exe en bin/
         shell: pwsh
@@ -93,8 +105,15 @@ jobs:
           Remove-Item -Recurse -Force "ffmpeg.zip", "ffmpeg-tmp"
           Get-ChildItem "bin" | Select-Object Name, Length
 
-      - name: Empaquetar Instalador Windows 1-Clic (NSIS)
-        run: npx --yes electron-builder@25 --win nsis --x64 --publish never
+      - name: Compilar Instalador Windows Tauri + Rust (NSIS)
+        shell: pwsh
+        run: |
+          npx --yes @tauri-apps/cli@2 build --bundles nsis
+          New-Item -ItemType Directory -Force -Path "dist-win" | Out-Null
+          $nsis = Get-ChildItem -Path "src-tauri\target\release\bundle\nsis" -Filter "*.exe" | Select-Object -First 1
+          if (-not $nsis) { throw "No se encontró el instalador NSIS de Tauri" }
+          Copy-Item -Force $nsis.FullName "dist-win\SSpotify-Setup.exe"
+          Get-ChildItem "dist-win" -Filter "*.exe" | Select-Object FullName, Length
 
       - name: Subir SSpotify-Setup.exe a Releases (Privado y Público)
         shell: pwsh

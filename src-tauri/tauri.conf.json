@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SSpotify",
+  "version": "2.0.0",
+  "identifier": "com.sspotify.desktop",
+  "build": {
+    "frontendDist": "../tauri-dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "SSpotify",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 640,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#000000",
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["../assets/icon.ico", "../assets/icon.png"],
+    "resources": {
+      "../bin/yt-dlp.exe": "bin/yt-dlp.exe",
+      "../bin/ffmpeg.exe": "bin/ffmpeg.exe"
+    }
+  }
+}
