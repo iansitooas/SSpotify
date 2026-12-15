@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.0";
+const APP_VERSION: &str = "2.3.1";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -738,6 +738,76 @@ async fn stream_resolve(
         "streamUrl": stream_url,
         "cached": cached
     }))
+}
+
+#[tauri::command]
+async fn playlist_precache(
+    ctx: State<'_, Arc<AppCtx>>,
+    tracks: Vec<Value>,
+) -> Result<Value, String> {
+    let ctx_arc = Arc::clone(&*ctx);
+    let list: Vec<Value> = tracks.into_iter().take(12).collect();
+    tauri::async_runtime::spawn(async move {
+        for tr in list {
+            // Saltar si ya tiene archivo offline local
+            if let Some(fp) = tr.get("filePath").and_then(|v| v.as_str()) {
+                if !fp.is_empty() && Path::new(fp).exists() {
+                    continue;
+                }
+            }
+            let title = tr.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let artist = tr.get("artist").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let tr_id = tr.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let mut vid = tr
+                .get("videoId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if vid.is_empty() {
+                let src = tr
+                    .get("sourceUrl")
+                    .or_else(|| tr.get("url"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                vid = extract_yt_video_id(src);
+            }
+            if vid.is_empty() && !title.is_empty() {
+                let q = format!("{} {}", artist, title);
+                let found = search_yt_music_innertube(&ctx_arc.proxy.http, &q, 1).await;
+                if let Some(fvid) = found
+                    .first()
+                    .and_then(|x| x.get("videoId"))
+                    .and_then(|v| v.as_str())
+                {
+                    vid = fvid.to_string();
+                    // Guardar el videoId resuelto en library.json para no buscarlo nunca más
+                    if !tr_id.is_empty() {
+                        let _g = ctx_arc.lib_lock.lock();
+                        let mut lib = ctx_arc.load_library();
+                        let mut changed = false;
+                        if let Some(arr) = lib.get_mut("tracks").and_then(|v| v.as_array_mut()) {
+                            for item in arr.iter_mut() {
+                                if item.get("id").and_then(|v| v.as_str()) == Some(tr_id.as_str()) {
+                                    item["videoId"] = json!(vid);
+                                    changed = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if changed {
+                            ctx_arc.save_library(&lib);
+                        }
+                    }
+                }
+            }
+            if !vid.is_empty() {
+                ctx_arc.proxy.precache_track_to_disk(vid, title, artist).await;
+                // Pausa corta para no competir con la reproducción activa ni saturar red
+                tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+            }
+        }
+    });
+    Ok(json!({ "ok": true }))
 }
 
 #[tauri::command]
@@ -1565,6 +1635,7 @@ fn main() {
             source_analyze,
             artist_get_tracks,
             stream_resolve,
+            playlist_precache,
             download_start,
             download_cancel,
             recommend_get,

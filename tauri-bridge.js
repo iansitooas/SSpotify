@@ -90,6 +90,10 @@
         track: track || {},
         forceRefresh: Boolean(opts?.forceRefresh)
       }),
+    precacheTracks: (tracks) =>
+      invoke('playlist_precache', {
+        tracks: Array.isArray(tracks) ? tracks : []
+      }),
     getRecommendations: (data) =>
       invoke('recommend_get', {
         title: data?.title || '',

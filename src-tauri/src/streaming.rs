@@ -308,6 +308,30 @@ impl ProxySharedState {
             let _ = state.resolve_fresh_stream_url(&video_id, false).await;
         });
     }
+
+    /// Pre-carga una canción en la caché LRU de 3 GB en segundo plano para reproducción instantánea (0 ms)
+    pub async fn precache_track_to_disk(
+        self: &Arc<Self>,
+        video_id: String,
+        title: String,
+        artist: String,
+    ) {
+        if video_id.is_empty() || self.get_cached_file(&video_id).is_some() {
+            return;
+        }
+        let Some(info) = self.resolve_fresh_stream_url(&video_id, false).await else {
+            return;
+        };
+        spawn_bg_cache_download(
+            Arc::clone(self),
+            video_id,
+            info.url,
+            info.mime_type,
+            info.user_agent,
+            title,
+            artist,
+        );
+    }
 }
 
 pub fn parse_duration_to_sec(text: &str) -> u64 {

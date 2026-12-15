@@ -908,6 +908,8 @@ tracksListEl.addEventListener('change', async (e) => {
   showToast('Playlist actualizada');
 });
 
+let lastPrecachedPlaylistId = '';
+
 function renderAll() {
   renderProfileUI();
   renderSidebarPlaylists();
@@ -915,6 +917,18 @@ function renderAll() {
   updateFavButtonState();
   if (analyzedItems.length > 0) {
     renderAnalyzedItems();
+  }
+  // Pre-cargar automáticamente en caché LRU los primeros 6 temas al abrir una playlist
+  if (
+    currentFilterPlaylistId &&
+    currentFilterPlaylistId !== lastPrecachedPlaylistId &&
+    window.soundVault?.precacheTracks
+  ) {
+    lastPrecachedPlaylistId = currentFilterPlaylistId;
+    const vis = getVisibleTracks();
+    if (vis.length) {
+      window.soundVault.precacheTracks(vis.slice(0, 6)).catch(() => {});
+    }
   }
 }
 
@@ -1210,6 +1224,19 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     () => {
       consecutivePlayFailures = 0;
       syncDesktopPresenceAndMediaSession(true);
+      // Pre-cargar en caché LRU las próximas 3 canciones de la cola para skips instantáneos (0 ms)
+      if (window.soundVault?.precacheTracks && playbackQueue.length > 1) {
+        const upcoming = [];
+        for (let step = 1; step <= 3; step++) {
+          const nextIdx = (currentQueueIndex + step) % playbackQueue.length;
+          if (nextIdx !== currentQueueIndex && playbackQueue[nextIdx]) {
+            upcoming.push(playbackQueue[nextIdx]);
+          }
+        }
+        if (upcoming.length) {
+          window.soundVault.precacheTracks(upcoming).catch(() => {});
+        }
+      }
     },
     (err) => {
       // Un play() interrumpido por otro skip rápido no es un error real
@@ -3262,6 +3289,9 @@ document.getElementById('btnSaveStreamPlaylist')?.addEventListener('click', asyn
     }
     renderSidebarPlaylists();
     showToast(`✓ Playlist "${plName}" lista para streaming (${selected.length} temas)`);
+    if (window.soundVault?.precacheTracks) {
+      window.soundVault.precacheTracks(selected.slice(0, 8)).catch(() => {});
+    }
   }
 });
 
