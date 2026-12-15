@@ -20,7 +20,7 @@
               <path d="M6 24.4C6 20.8 8.2 18.2 11.8 16.5L23.5 11.2V15.4C23.5 18.4 21.7 20.8 18.4 22.3L6 28V24.4Z"></path>
               <path d="M6 31.6C6 28.5 7.9 26.3 11 24.9L16.2 22.5V26.2C16.2 29.1 14.5 31.2 11.5 32.6L6 35V31.6Z"></path>
             </svg>
-            <span class="hidden" id="appVersionBadge">v2.2.2</span>
+            <span class="hidden" id="appVersionBadge">v2.2.3</span>
             <span class="hidden" id="totalTracksBadge">0</span>
           </button>
 
@@ -504,27 +504,29 @@
 
       <div class="sp-player-right">
         <button class="sp-ctrl-btn" id="btnLyricsToggle" title="Letra de la canción (L)">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <g transform="rotate(40 12 12)">
-              <rect x="9.5" y="3" width="5" height="9" rx="2.5"></rect>
-              <line x1="12" y1="12" x2="12" y2="19.5"></line>
-              <line x1="9" y1="19.5" x2="15" y2="19.5"></line>
-            </g>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
           </svg>
         </button>
         <button class="sp-ctrl-btn" id="btnQueueToggle" title="Cola de reproducción y velocidad">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="8" y1="6" x2="21" y2="6"></line>
-            <line x1="8" y1="12" x2="21" y2="12"></line>
-            <line x1="8" y1="18" x2="21" y2="18"></line>
-            <polygon points="3 5 6 6.5 3 8" fill="currentColor" stroke="none"></polygon>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 6H3"></path>
+            <path d="M12 12H3"></path>
+            <path d="M12 18H3"></path>
+            <path d="M21 15V6"></path>
+            <circle cx="18.5" cy="15.5" r="2.5"></circle>
           </svg>
         </button>
         <button class="sp-ctrl-btn active" id="btnSmartVolume" title="Smart Volume: Nivelación automática de decibeles (-16 LUFS)">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="3" width="16" height="18" rx="2.5"></rect>
-            <circle cx="12" cy="14" r="3"></circle>
-            <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none"></circle>
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 10v4"></path>
+            <path d="M6 6v12"></path>
+            <path d="M10 3v18"></path>
+            <path d="M14 8v8"></path>
+            <path d="M18 5v14"></path>
+            <path d="M22 10v4"></path>
           </svg>
         </button>
         <div class="sp-volume-box" title="Ajustar volumen (clic para silenciar, rueda del ratón para subir/bajar)">
