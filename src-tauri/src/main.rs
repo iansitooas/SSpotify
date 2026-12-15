@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.1.2";
+const APP_VERSION: &str = "2.1.3";
 
 struct AppCtx {
     data_dir: PathBuf,

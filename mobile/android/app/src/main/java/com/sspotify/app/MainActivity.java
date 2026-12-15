@@ -62,7 +62,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends AppCompatActivity {
-    private static final String DEFAULT_VERSION = "2.1.2";
+    private static final String DEFAULT_VERSION = "2.1.3";
     private static final double TARGET_DBFS = -16.0;
     private static final String PREFS_NAME = "SSpotifyOta";
     private static final String KEY_OTA_VERSION = "current_ota_version";
@@ -415,7 +415,7 @@ public class MainActivity extends AppCompatActivity {
         // User agent tipo Chrome Mobile para permitir autenticación OAuth oficial de Google
         settings.setUserAgentString("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36");
 
-        webView.setBackgroundColor(Color.parseColor("#121212"));
+        webView.setBackgroundColor(Color.parseColor("#000000"));
         webView.setWebChromeClient(new WebChromeClient());
 
         webView.setWebViewClient(new WebViewClientCompat() {

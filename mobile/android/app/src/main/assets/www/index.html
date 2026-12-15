@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>SSpotify</title>
   <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#121212" />
+  <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="apple-touch-icon" href="assets/icon.png" />
@@ -1603,6 +1603,415 @@
       50% { box-shadow: 0 0 0 4px rgba(29, 185, 84, 0); }
     }
 
+    /* ==================== LINER MOBILE UI REDESIGN (OBSIDIAN + PISTACHIO GLASS) ==================== */
+    :root {
+      --sp-bg: #000000;
+      --sp-surface: #0a0a0b;
+      --sp-elevated: #141417;
+      --sp-accent: #dcf4ca;
+      --sp-accent-rgb: 220, 244, 202;
+      --sp-white: #f7f7f8;
+      --sp-subdued: #8e8e96;
+      --sp-border: rgba(255, 255, 255, 0.07);
+    }
+
+    body {
+      background: #000000 !important;
+      color: var(--sp-white) !important;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif !important;
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: calc(146px + var(--safe-bottom)) !important;
+    }
+
+    header {
+      background: rgba(0, 0, 0, 0.78) !important;
+      backdrop-filter: blur(22px) saturate(150%) !important;
+      -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+      padding: 12px 16px !important;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05) !important;
+    }
+
+    .header-logo {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 18px !important;
+      font-weight: 800 !important;
+      letter-spacing: -0.03em !important;
+      color: #ffffff !important;
+    }
+
+    .header-logo svg {
+      color: var(--sp-accent);
+      filter: drop-shadow(0 0 8px rgba(var(--sp-accent-rgb), 0.38));
+      transition: color 0.2s ease, filter 0.2s ease;
+    }
+
+    .header-logo span {
+      color: #ffffff !important;
+    }
+
+    .header-right-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .liner-mobile-theme-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .liner-mobile-theme-dot {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--sp-accent);
+      box-shadow: 0 0 8px rgba(var(--sp-accent-rgb), 0.65);
+    }
+
+    .header-ota-btn {
+      background: rgba(255, 255, 255, 0.06) !important;
+      border: 1px solid rgba(255, 255, 255, 0.09) !important;
+      color: rgba(255, 255, 255, 0.78) !important;
+      border-radius: 999px !important;
+      padding: 5px 10px !important;
+      font-size: 11px !important;
+      font-weight: 700 !important;
+    }
+
+    /* MAIN CONTENT SURFACE */
+    .nav-tabs-content {
+      padding: 14px 14px 10px 14px !important;
+    }
+
+    .sp-greeting-text {
+      font-size: 24px !important;
+      font-weight: 800 !important;
+      letter-spacing: -0.03em !important;
+      color: #ffffff !important;
+    }
+
+    .section-title {
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.08em !important;
+      color: rgba(255, 255, 255, 0.45) !important;
+      margin: 16px 2px 10px 2px !important;
+    }
+
+    /* LINER TRACK CARDS */
+    .tracks-list {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 6px !important;
+    }
+
+    .track-card,
+    .track-item,
+    .lib-playlist-row {
+      background: #0b0b0d !important;
+      border: 1px solid rgba(255, 255, 255, 0.055) !important;
+      border-radius: 14px !important;
+      padding: 9px 10px !important;
+      transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease !important;
+    }
+
+    .track-card:active,
+    .track-item:active,
+    .lib-playlist-row:active {
+      transform: scale(0.985) !important;
+      background: #141418 !important;
+      border-color: rgba(var(--sp-accent-rgb), 0.28) !important;
+    }
+
+    .track-card.playing,
+    .track-item.playing {
+      background: linear-gradient(135deg, rgba(var(--sp-accent-rgb), 0.12) 0%, #0d0d10 80%) !important;
+      border-color: rgba(var(--sp-accent-rgb), 0.34) !important;
+    }
+
+    .track-card.playing .track-title,
+    .track-item.playing .track-title {
+      color: var(--sp-accent) !important;
+    }
+
+    .track-thumb,
+    .track-cover {
+      border-radius: 10px !important;
+      overflow: hidden !important;
+      background: #16161a !important;
+      border: 1px solid rgba(255, 255, 255, 0.06) !important;
+    }
+
+    .track-title {
+      font-size: 14.5px !important;
+      font-weight: 650 !important;
+      letter-spacing: -0.01em !important;
+      color: #f7f7f8 !important;
+    }
+
+    .track-artist {
+      font-size: 12.5px !important;
+      color: #8e8e96 !important;
+    }
+
+    .btn-dl-track,
+    .btn-add-pl-mini,
+    .track-action-btn {
+      background: rgba(255, 255, 255, 0.06) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      color: rgba(255, 255, 255, 0.8) !important;
+      border-radius: 999px !important;
+    }
+
+    .btn-dl-track.downloaded,
+    .btn-dl-track.is-offline {
+      background: rgba(var(--sp-accent-rgb), 0.16) !important;
+      border-color: rgba(var(--sp-accent-rgb), 0.35) !important;
+      color: var(--sp-accent) !important;
+    }
+
+    /* SEARCH BAR LINER STYLE */
+    .search-box {
+      padding: 4px 0 8px 0 !important;
+      background: transparent !important;
+    }
+
+    .search-input-wrap {
+      background: #0e0e11 !important;
+      border: 1px solid rgba(255, 255, 255, 0.09) !important;
+      border-radius: 14px !important;
+      padding: 6px 8px 6px 12px !important;
+      transition: border-color 0.16s ease, background 0.16s ease !important;
+    }
+
+    .search-input-wrap:focus-within {
+      border-color: rgba(var(--sp-accent-rgb), 0.5) !important;
+      background: #131317 !important;
+    }
+
+    .search-input {
+      background: transparent !important;
+      border: none !important;
+      color: #ffffff !important;
+      font-size: 14px !important;
+      padding: 6px 4px !important;
+    }
+
+    #btnMobileSearchGo {
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      border-radius: 10px !important;
+      padding: 7px 14px !important;
+      font-weight: 800 !important;
+      font-size: 12.5px !important;
+    }
+
+    /* LIBRARY HEADER & CHIPS */
+    .lib-avatar {
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      font-weight: 800 !important;
+    }
+
+    .lib-title {
+      font-size: 22px !important;
+      font-weight: 800 !important;
+      letter-spacing: -0.025em !important;
+    }
+
+    .lib-action-btn {
+      background: rgba(255, 255, 255, 0.07) !important;
+      border: 1px solid rgba(255, 255, 255, 0.09) !important;
+      border-radius: 12px !important;
+      width: 36px !important;
+      height: 36px !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      color: #ffffff !important;
+    }
+
+    .lib-chip {
+      background: #0e0e11 !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      color: rgba(255, 255, 255, 0.72) !important;
+      border-radius: 999px !important;
+      font-weight: 700 !important;
+      font-size: 12.5px !important;
+      padding: 7px 14px !important;
+    }
+
+    .lib-chip.active {
+      background: var(--sp-accent) !important;
+      border-color: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+    }
+
+    /* PLAYLIST DETAIL VIEW */
+    .playlist-detail-view {
+      background: radial-gradient(circle at 50% 0%, rgba(var(--sp-accent-rgb), 0.14) 0%, #000000 44%) !important;
+    }
+
+    .pdv-cover {
+      border-radius: 20px !important;
+      border: 1px solid rgba(255, 255, 255, 0.1) !important;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72) !important;
+      background: #121216 !important;
+    }
+
+    .btn-sp-play-fab {
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      box-shadow: 0 8px 24px rgba(var(--sp-accent-rgb), 0.28) !important;
+    }
+
+    .btn-add-songs-mini,
+    .btn-pl-sync-both {
+      background: rgba(255, 255, 255, 0.06) !important;
+      border: 1px solid rgba(255, 255, 255, 0.11) !important;
+      color: #ffffff !important;
+      border-radius: 999px !important;
+    }
+
+    /* FLOATING GLASS MINIPLAYER (LINER STYLE) */
+    .bottom-player {
+      left: 10px !important;
+      right: 10px !important;
+      bottom: calc(68px + var(--safe-bottom)) !important;
+      background: rgba(16, 16, 19, 0.86) !important;
+      backdrop-filter: blur(24px) saturate(165%) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+      border: 1px solid rgba(255, 255, 255, 0.1) !important;
+      border-radius: 18px !important;
+      padding: 8px 10px 10px 10px !important;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.75) !important;
+      overflow: hidden !important;
+    }
+
+    .bp-progress {
+      top: auto !important;
+      bottom: 0 !important;
+      left: 12px !important;
+      right: 12px !important;
+      height: 2.5px !important;
+      background: rgba(255, 255, 255, 0.1) !important;
+      border-radius: 999px !important;
+    }
+
+    .bp-progress-fill {
+      background: var(--sp-accent) !important;
+      border-radius: 999px !important;
+    }
+
+    .bp-thumb {
+      width: 42px !important;
+      height: 42px !important;
+      border-radius: 10px !important;
+      background: #18181c !important;
+    }
+
+    .bp-play-btn {
+      width: 36px !important;
+      height: 36px !important;
+      border-radius: 50% !important;
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+    }
+
+    /* BOTTOM NAVIGATION BAR (LINER MINIMAL GLASS) */
+    .bottom-nav {
+      background: rgba(6, 6, 8, 0.92) !important;
+      backdrop-filter: blur(24px) saturate(160%) !important;
+      -webkit-backdrop-filter: blur(24px) saturate(160%) !important;
+      border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
+      height: calc(60px + var(--safe-bottom)) !important;
+      padding-bottom: var(--safe-bottom) !important;
+    }
+
+    .nav-item {
+      color: rgba(255, 255, 255, 0.48) !important;
+      font-size: 10.5px !important;
+      font-weight: 700 !important;
+      gap: 4px !important;
+    }
+
+    .nav-item.active {
+      color: var(--sp-accent) !important;
+    }
+
+    /* FULLSCREEN PLAYER MODAL (LINER AMBIENT DARK) */
+    .modal-player {
+      background: radial-gradient(circle at 50% 18%, rgba(var(--sp-accent-rgb), 0.16) 0%, #050507 58%, #000000 100%) !important;
+    }
+
+    .mp-cover {
+      border-radius: 22px !important;
+      border: 1px solid rgba(255, 255, 255, 0.09) !important;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.82) !important;
+      background: #111114 !important;
+    }
+
+    .mp-play-fab {
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      box-shadow: 0 10px 28px rgba(var(--sp-accent-rgb), 0.3) !important;
+    }
+
+    .mp-slider {
+      accent-color: var(--sp-accent) !important;
+    }
+
+    .mp-lyrics-wrap {
+      background: rgba(14, 14, 17, 0.72) !important;
+      border: 1px solid rgba(255, 255, 255, 0.08) !important;
+      border-radius: 18px !important;
+      backdrop-filter: blur(18px) !important;
+    }
+
+    .mp-lyrics-line.active {
+      color: var(--sp-accent) !important;
+    }
+
+    /* MODALS & SHEETS */
+    .mobile-modal-sheet,
+    .matp-sheet,
+    .mcp-box {
+      background: #0e0e11 !important;
+      border: 1px solid rgba(255, 255, 255, 0.09) !important;
+    }
+
+    .mcp-btn-create,
+    .btn-save-storage,
+    .import-pl-banner-btn,
+    .oub-action-btn {
+      background: var(--sp-accent) !important;
+      color: #0a0a0a !important;
+      font-weight: 800 !important;
+      border-radius: 999px !important;
+    }
+
+    .toast {
+      background: rgba(18, 18, 22, 0.94) !important;
+      border: 1px solid rgba(var(--sp-accent-rgb), 0.28) !important;
+      color: #ffffff !important;
+      border-radius: 999px !important;
+      backdrop-filter: blur(16px) !important;
+    }
+
   </style>
 </head>
 <body>
@@ -1610,14 +2019,24 @@
 
   <header>
     <div class="header-logo">
+      <svg width="20" height="24" viewBox="0 0 28 32" fill="currentColor" aria-label="SSpotify">
+        <rect x="4" y="2" width="5.2" height="15.5" rx="2.6"></rect>
+        <rect x="4" y="20.5" width="5.2" height="9.5" rx="2.6"></rect>
+        <rect x="11.4" y="10" width="5.2" height="12" rx="2.6"></rect>
+        <rect x="18.8" y="2" width="5.2" height="9.5" rx="2.6"></rect>
+        <rect x="18.8" y="14.5" width="5.2" height="15.5" rx="2.6"></rect>
+      </svg>
       <span>SSpotify</span>
     </div>
     <div class="header-right-wrap">
+      <button type="button" class="liner-mobile-theme-btn" id="btnCycleMobileAccent" title="Cambiar color de la interfaz">
+        <span class="liner-mobile-theme-dot"></span>
+      </button>
       <button class="header-ota-btn" id="btnCheckMobileUpdates" title="Comprobar actualizaciones">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v1.5.9</span>
+        <span id="otaHeaderVersion">v2.1.3</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -4200,7 +4619,33 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.1.2';
+    const CURRENT_CLIENT_VERSION = '2.1.3';
+
+    // Selector de color de acento Liner en móvil (pistacho, menta, violeta, rosa, cian, ámbar)
+    (function initMobileAccentTheme() {
+      const accents = [
+        { name: 'Pistacho', hex: '#dcf4ca', rgb: '220, 244, 202' },
+        { name: 'Menta', hex: '#4ade80', rgb: '74, 222, 128' },
+        { name: 'Violeta', hex: '#c4b5fd', rgb: '196, 181, 253' },
+        { name: 'Cian', hex: '#7dd3fc', rgb: '125, 211, 252' },
+        { name: 'Rosa', hex: '#f9a8d4', rgb: '249, 168, 212' },
+        { name: 'Ámbar', hex: '#fde68a', rgb: '253, 230, 138' }
+      ];
+      let idx = Number(localStorage.getItem('sspotify_mobile_accent_idx') || 0);
+      if (!Number.isFinite(idx) || idx < 0 || idx >= accents.length) idx = 0;
+      const apply = (i) => {
+        const a = accents[i] || accents[0];
+        document.documentElement.style.setProperty('--sp-accent', a.hex);
+        document.documentElement.style.setProperty('--sp-accent-rgb', a.rgb);
+      };
+      apply(idx);
+      document.getElementById('btnCycleMobileAccent')?.addEventListener('click', () => {
+        idx = (idx + 1) % accents.length;
+        localStorage.setItem('sspotify_mobile_accent_idx', String(idx));
+        apply(idx);
+        if (typeof showToast === 'function') showToast(`Tema: ${accents[idx].name}`);
+      });
+    })();
 
     function initPlaylistsUI() {
       loadPlaylists();
