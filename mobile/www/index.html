@@ -2018,6 +2018,125 @@
       backdrop-filter: none !important;
     }
 
+    /* FLUX JAM EN MÓVIL (COMPATIBLE PC <-> CELULAR) */
+    .liner-mobile-jam-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      background: rgba(255, 255, 255, 0.06);
+      color: rgba(255, 255, 255, 0.85);
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .liner-mobile-jam-btn.live {
+      background: rgba(var(--sp-accent-rgb), 0.18);
+      border-color: rgba(var(--sp-accent-rgb), 0.5);
+      color: var(--sp-accent);
+    }
+    .liner-jam-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.4);
+    }
+    .liner-mobile-jam-btn.live .liner-jam-dot {
+      background: var(--sp-accent);
+      box-shadow: 0 0 8px rgba(var(--sp-accent-rgb), 0.9);
+    }
+    .mobile-jam-banner {
+      margin: 8px 14px 0 14px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, rgba(var(--sp-accent-rgb), 0.15) 0%, #0d0d10 75%);
+      border: 1px solid rgba(var(--sp-accent-rgb), 0.34);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mjb-info { min-width: 0; }
+    .mjb-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--sp-accent);
+    }
+    .mjb-peers {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.7);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mjb-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .mjb-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .mjb-btn-leave {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    .mjam-input {
+      width: 100%;
+      height: 44px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #16161b;
+      color: #ffffff;
+      padding: 0 14px;
+      font-size: 14px;
+      font-weight: 700;
+      outline: none;
+    }
+    .mjam-input:focus {
+      border-color: rgba(var(--sp-accent-rgb), 0.55);
+    }
+    .mjam-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .mjam-btn-primary {
+      width: 100%;
+      height: 44px;
+      border: none;
+      border-radius: 999px;
+      background: var(--sp-accent);
+      color: #0a0a0a;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .mjam-btn-join {
+      height: 44px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 12px;
+      background: var(--sp-accent);
+      color: #0a0a0a;
+      font-size: 13.5px;
+      font-weight: 800;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
   </style>
 </head>
 <body>
@@ -2033,6 +2152,10 @@
       <span>Flux</span>
     </div>
     <div class="header-right-wrap">
+      <button type="button" class="liner-mobile-jam-btn" id="btnOpenMobileJam" title="Sala Jam con amigos (PC y Celular)">
+        <span class="liner-jam-dot"></span>
+        <span id="mobileJamBtnLabel">Jam</span>
+      </button>
       <button type="button" class="liner-mobile-theme-btn" id="btnCycleMobileAccent" title="Cambiar color de la interfaz">
         <span class="liner-mobile-theme-dot"></span>
       </button>
@@ -2040,7 +2163,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.2.0</span>
+        <span id="otaHeaderVersion">v2.2.1</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -2048,6 +2171,47 @@
       </button>
     </div>
   </header>
+
+  <!-- BANNER ACTIVO DE FLUX JAM (PC <-> CELULAR) -->
+  <div id="mobileJamBanner" class="mobile-jam-banner" style="display:none;">
+    <div class="mjb-info">
+      <div class="mjb-title">🎧 Jam • <span id="mobileJamCodeText">JAM-0000</span></div>
+      <div class="mjb-peers" id="mobileJamPeersText">Conectados (1)</div>
+    </div>
+    <div class="mjb-actions">
+      <button type="button" class="mjb-btn" id="btnCopyMobileJam">Copiar</button>
+      <button type="button" class="mjb-btn" id="btnSyncMobileJam">Sync</button>
+      <button type="button" class="mjb-btn mjb-btn-leave" id="btnLeaveMobileJam">Salir</button>
+    </div>
+  </div>
+
+  <!-- MODAL FLUX JAM EN VIVO (PC <-> CELULAR) -->
+  <div id="modalMobileJam" class="mobile-modal-backdrop" style="display:none;">
+    <div class="mobile-modal-sheet">
+      <div class="mobile-modal-header">
+        <div class="mmh-title-wrap">
+          <span class="mmh-icon">🎧</span>
+          <div>
+            <h3>Flux Jam en Vivo</h3>
+            <p>Escucha sincronizado con amigos en PC o celular</p>
+          </div>
+        </div>
+        <button type="button" id="btnCloseMobileJamModal" class="mmh-close-btn" title="Cerrar">✕</button>
+      </div>
+      <div class="mobile-modal-body" style="gap:14px;">
+        <div>
+          <label style="display:block;font-size:11px;font-weight:700;color:var(--sp-subdued);margin-bottom:6px;">TU NOMBRE EN LA SALA</label>
+          <input type="text" id="mobileJamNameInput" class="mjam-input" placeholder="Ej: Ian (Celu)" maxlength="24" />
+        </div>
+        <button type="button" id="btnStartMobileJam" class="mjam-btn-primary">Crear nueva sala Jam</button>
+        <div style="text-align:center;font-size:11px;color:var(--sp-subdued);font-weight:700;">— O UNIRSE CON CÓDIGO —</div>
+        <div class="mjam-row">
+          <input type="text" id="mobileJamCodeInput" class="mjam-input" placeholder="Ej: JAM-1234" style="text-transform:uppercase;" maxlength="16" />
+          <button type="button" id="btnJoinMobileJam" class="mjam-btn-join">Unirse</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL DE STREAMING Y DESCARGAS OFFLINE (MÓVIL) -->
   <div id="modalStorageSettings" class="mobile-modal-backdrop" style="display:none;">
@@ -2745,9 +2909,11 @@
       if (useNativeAudio()) {
         nativeCurrentSec = targetSec;
         try { window.SSpotifyNative.nativeSeekTo(Math.floor(targetSec * 1000)); } catch {}
+        if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('seek');
         return;
       }
       resumeAfterSeek = intendedPlaying || !audio.paused;
+      if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('seek');
       try {
         audio.currentTime = targetSec;
       } catch {}
@@ -2844,11 +3010,14 @@
       }
     }
 
-    async function playTrackByIndex(idx) {
+    async function playTrackByIndex(idx, fromRemoteJam = false) {
       if (idx < 0 || idx >= currentQueue.length) return;
       const playSeq = ++activePlaySeq;
       currentIndex = idx;
       const track = currentQueue[currentIndex];
+      if (!fromRemoteJam && typeof broadcastMobileJamState === 'function') {
+        setTimeout(() => broadcastMobileJamState('track-change'), 120);
+      }
 
       isScrubbing = false;
       resumeAfterSeek = false;
@@ -3018,11 +3187,13 @@
           intendedPlaying = false;
           updatePlayIcons(false);
           try { window.SSpotifyNative.nativePause(); } catch {}
+          if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('pause');
         } else {
           nativeIsPlaying = true;
           intendedPlaying = true;
           updatePlayIcons(true);
           try { window.SSpotifyNative.nativeResume(); } catch {}
+          if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('play');
         }
         return;
       }
@@ -3031,10 +3202,12 @@
         intendedPlaying = true;
         audio.play().catch(() => {});
         updatePlayIcons(true);
+        if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('play');
       } else {
         intendedPlaying = false;
         audio.pause();
         updatePlayIcons(false);
+        if (typeof broadcastMobileJamState === 'function') broadcastMobileJamState('pause');
       }
     }
 
@@ -4628,7 +4801,256 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.2.0';
+    const CURRENT_CLIENT_VERSION = '2.2.1';
+
+    // ==================== FLUX JAM EN VIVO (COMPATIBLE PC <-> CELULAR) ====================
+    let activeMobileJamRoom = '';
+    let mobileJamEventSource = null;
+    let mobileJamIgnoreRemote = false;
+    let mobileJamPeers = new Set();
+    let mobileJamPendingSeekSec = 0;
+    const mobileJamClientId = localStorage.getItem('flux_mobile_jam_id') || ('mob_' + Math.random().toString(36).slice(2, 10));
+    localStorage.setItem('flux_mobile_jam_id', mobileJamClientId);
+
+    function getMobileJamName() {
+      return (localStorage.getItem('flux_mobile_jam_name') || 'Celular').trim() || 'Celular';
+    }
+
+    function updateMobileJamPeersUI() {
+      const el = document.getElementById('mobileJamPeersText');
+      if (!el) return;
+      const arr = Array.from(mobileJamPeers);
+      el.textContent = `Conectados (${arr.length}): ${arr.join(', ')}`;
+    }
+
+    async function publishMobileJamEvent(roomCode, messageObj) {
+      const clean = String(roomCode || '').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+      if (!clean) return;
+      try {
+        await fetch(`https://ntfy.sh/sspotify_jam_${clean}`, {
+          method: 'POST',
+          body: JSON.stringify(messageObj)
+        });
+      } catch {}
+    }
+
+    function broadcastMobileJamState(action) {
+      if (!activeMobileJamRoom || mobileJamIgnoreRemote) return;
+      const track = currentQueue[currentIndex];
+      if (!track) return;
+      const curSec = Math.floor(useNativeAudio() ? (nativeCurrentSec || 0) : (audio.currentTime || 0));
+      const isPaused = useNativeAudio() ? !nativeIsPlaying : audio.paused;
+      publishMobileJamEvent(activeMobileJamRoom, {
+        type: 'sync',
+        action,
+        senderId: mobileJamClientId,
+        senderName: getMobileJamName(),
+        track: {
+          videoId: track.videoId || track.ytId || '',
+          title: track.title || 'Canción',
+          artist: track.artist || 'Flux',
+          duration: track.duration || 0,
+          thumbnailUrl: track.thumbnail || track.thumbnailUrl || '',
+          searchQuery: `${track.artist || ''} - ${track.title || ''} audio`
+        },
+        currentTime: curSec,
+        paused: isPaused
+      });
+    }
+
+    function disconnectMobileJamRoom() {
+      if (mobileJamEventSource) {
+        try { mobileJamEventSource.close(); } catch {}
+        mobileJamEventSource = null;
+      }
+      activeMobileJamRoom = '';
+      mobileJamPeers.clear();
+      const btn = document.getElementById('btnOpenMobileJam');
+      const lbl = document.getElementById('mobileJamBtnLabel');
+      const banner = document.getElementById('mobileJamBanner');
+      if (btn) btn.classList.remove('live');
+      if (lbl) lbl.textContent = 'Jam';
+      if (banner) banner.style.display = 'none';
+    }
+
+    function handleIncomingMobileJamMessage(msg) {
+      if (!msg || msg.senderId === mobileJamClientId) return;
+      if (msg.senderName) {
+        mobileJamPeers.add(msg.senderName);
+        updateMobileJamPeersUI();
+      }
+      if (msg.type === 'join') {
+        showToast(`🎧 ${msg.senderName || 'Amigo'} se unió a la Jam`);
+        if (currentQueue[currentIndex]) {
+          broadcastMobileJamState('track-change');
+        }
+        return;
+      }
+      if (msg.type === 'sync' && msg.track) {
+        mobileJamIgnoreRemote = true;
+        setTimeout(() => { mobileJamIgnoreRemote = false; }, 800);
+
+        const cur = currentQueue[currentIndex];
+        const incomingVid = String(msg.track.videoId || '').trim();
+        const curVid = String(cur?.videoId || cur?.ytId || '').trim();
+        const sameTrack = Boolean(
+          cur && (
+            (incomingVid && curVid && incomingVid === curVid) ||
+            ((cur.title || '').toLowerCase().trim() === (msg.track.title || '').toLowerCase().trim())
+          )
+        );
+
+        if (!sameTrack) {
+          const newTrack = {
+            id: incomingVid ? `jam_${incomingVid}` : `jam_${Date.now()}`,
+            videoId: incomingVid,
+            ytId: incomingVid,
+            title: msg.track.title || 'Canción',
+            artist: msg.track.artist || 'Flux',
+            duration: msg.track.duration || 0,
+            thumbnail: msg.track.thumbnailUrl || (incomingVid ? `https://i.ytimg.com/vi/${incomingVid}/hqdefault.jpg` : ''),
+            searchQuery: msg.track.searchQuery || `${msg.track.artist || ''} - ${msg.track.title || ''}`
+          };
+          mobileJamPendingSeekSec = Number(msg.currentTime) || 0;
+          currentQueue = [newTrack];
+          playTrackByIndex(0, true);
+          showToast(`🎧 ${msg.senderName || 'Amigo'} puso "${newTrack.title}"`);
+          if (mobileJamPendingSeekSec > 2) {
+            const seekTarget = mobileJamPendingSeekSec;
+            setTimeout(() => {
+              if (useNativeAudio()) {
+                nativeCurrentSec = seekTarget;
+                try { window.SSpotifyNative.nativeSeekTo(Math.floor(seekTarget * 1000)); } catch {}
+              } else if (isFinite(audio.duration) && audio.duration > seekTarget) {
+                audio.currentTime = seekTarget;
+              }
+            }, 1400);
+          }
+        } else {
+          const targetSec = Number(msg.currentTime) || 0;
+          const curSec = useNativeAudio() ? (nativeCurrentSec || 0) : (audio.currentTime || 0);
+          if (Math.abs(curSec - targetSec) > 3) {
+            if (useNativeAudio()) {
+              nativeCurrentSec = targetSec;
+              try { window.SSpotifyNative.nativeSeekTo(Math.floor(targetSec * 1000)); } catch {}
+            } else if (isFinite(audio.duration) && audio.duration > targetSec) {
+              audio.currentTime = targetSec;
+            }
+          }
+          if (msg.paused) {
+            if (useNativeAudio() && nativeIsPlaying) {
+              nativeIsPlaying = false;
+              intendedPlaying = false;
+              updatePlayIcons(false);
+              try { window.SSpotifyNative.nativePause(); } catch {}
+            } else if (!useNativeAudio() && !audio.paused) {
+              intendedPlaying = false;
+              audio.pause();
+              updatePlayIcons(false);
+            }
+          } else {
+            if (useNativeAudio() && !nativeIsPlaying) {
+              nativeIsPlaying = true;
+              intendedPlaying = true;
+              updatePlayIcons(true);
+              try { window.SSpotifyNative.nativeResume(); } catch {}
+            } else if (!useNativeAudio() && audio.paused) {
+              intendedPlaying = true;
+              audio.play().catch(() => {});
+              updatePlayIcons(true);
+            }
+          }
+        }
+      }
+    }
+
+    function connectMobileJamRoom(roomCode) {
+      disconnectMobileJamRoom();
+      activeMobileJamRoom = String(roomCode || '').trim().toUpperCase();
+      if (!activeMobileJamRoom) return;
+      const myName = getMobileJamName();
+      mobileJamPeers.add(myName);
+
+      const btn = document.getElementById('btnOpenMobileJam');
+      const lbl = document.getElementById('mobileJamBtnLabel');
+      const banner = document.getElementById('mobileJamBanner');
+      const codeEl = document.getElementById('mobileJamCodeText');
+      if (btn) btn.classList.add('live');
+      if (lbl) lbl.textContent = activeMobileJamRoom;
+      if (codeEl) codeEl.textContent = activeMobileJamRoom;
+      if (banner) banner.style.display = 'flex';
+      updateMobileJamPeersUI();
+
+      const topic = `sspotify_jam_${activeMobileJamRoom.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase()}`;
+      mobileJamEventSource = new EventSource(`https://ntfy.sh/${topic}/sse`);
+      mobileJamEventSource.onmessage = (evt) => {
+        try {
+          const wrapper = JSON.parse(evt.data);
+          if (!wrapper.message) return;
+          const msg = JSON.parse(wrapper.message);
+          handleIncomingMobileJamMessage(msg);
+        } catch {}
+      };
+
+      publishMobileJamEvent(activeMobileJamRoom, {
+        type: 'join',
+        senderId: mobileJamClientId,
+        senderName: myName
+      });
+      showToast(`🎧 Conectado a ${activeMobileJamRoom}`);
+    }
+
+    (function initMobileJamUI() {
+      const modal = document.getElementById('modalMobileJam');
+      const nameInput = document.getElementById('mobileJamNameInput');
+      const codeInput = document.getElementById('mobileJamCodeInput');
+      if (nameInput) nameInput.value = getMobileJamName();
+
+      const saveName = () => {
+        const v = (nameInput?.value || '').trim();
+        if (v) localStorage.setItem('flux_mobile_jam_name', v);
+      };
+
+      document.getElementById('btnOpenMobileJam')?.addEventListener('click', () => {
+        if (modal) modal.style.display = 'flex';
+      });
+      document.getElementById('btnCloseMobileJamModal')?.addEventListener('click', () => {
+        if (modal) modal.style.display = 'none';
+      });
+      modal?.addEventListener('click', (e) => {
+        if (e.target === modal) modal.style.display = 'none';
+      });
+      document.getElementById('btnStartMobileJam')?.addEventListener('click', () => {
+        saveName();
+        const code = 'JAM-' + Math.floor(1000 + Math.random() * 9000);
+        if (modal) modal.style.display = 'none';
+        connectMobileJamRoom(code);
+      });
+      document.getElementById('btnJoinMobileJam')?.addEventListener('click', () => {
+        saveName();
+        const raw = (codeInput?.value || '').trim().toUpperCase();
+        if (!raw) { showToast('Ingresa el código de la sala Jam'); return; }
+        if (modal) modal.style.display = 'none';
+        connectMobileJamRoom(raw);
+      });
+      document.getElementById('btnCopyMobileJam')?.addEventListener('click', async () => {
+        if (!activeMobileJamRoom) return;
+        try {
+          await navigator.clipboard.writeText(activeMobileJamRoom);
+          showToast(`Código ${activeMobileJamRoom} copiado`);
+        } catch {
+          showToast(`Sala: ${activeMobileJamRoom}`);
+        }
+      });
+      document.getElementById('btnSyncMobileJam')?.addEventListener('click', () => {
+        broadcastMobileJamState('track-change');
+        showToast('Estado enviado a la Jam');
+      });
+      document.getElementById('btnLeaveMobileJam')?.addEventListener('click', () => {
+        disconnectMobileJamRoom();
+        showToast('Saliste de la Jam');
+      });
+    })();
 
     // Selector de color de acento Liner en móvil (pistacho, menta, violeta, rosa, cian, ámbar)
     (function initMobileAccentTheme() {

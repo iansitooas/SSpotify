@@ -2348,6 +2348,9 @@ function handleIncomingJamMessage(msg) {
 
   if (msg.type === 'join') {
     showToast(`🎧 ${msg.senderName} se unió a la Jam`);
+    if (playbackQueue[currentQueueIndex]) {
+      broadcastJamTrackState('track-change');
+    }
     return;
   }
 

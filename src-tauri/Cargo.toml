@@ -1,6 +1,6 @@
 [package]
 name = "sspotify"
-version = "2.2.0"
+version = "2.2.1"
 description = "Flux — Pure speed, pure sound (Tauri v2 + Rust)"
 authors = ["Flux"]
 edition = "2021"
