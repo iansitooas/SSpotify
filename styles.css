@@ -3565,9 +3565,13 @@ body.window-maximized .liner-shell {
   position: sticky !important;
   top: 0 !important;
   z-index: 25 !important;
-  background: rgba(10, 10, 10, 0.88) !important;
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04) !important;
+  background: linear-gradient(
+    180deg,
+    rgba(var(--sp-accent-rgb), 0.14) 0%,
+    rgba(var(--sp-accent-rgb), 0.08) 100%
+  ), rgba(10, 10, 10, 0.68) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  border-bottom: 1px solid rgba(var(--sp-accent-rgb), 0.08) !important;
   -webkit-app-region: no-drag;
 }
 
