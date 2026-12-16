@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.1";
+const APP_VERSION: &str = "2.3.2";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -643,6 +643,35 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
 }
 
 #[tauri::command]
+async fn artist_get_photo(
+    ctx: State<'_, Arc<AppCtx>>,
+    name: String,
+) -> Result<Value, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Ok(json!({ "ok": false, "thumbnail": "" }));
+    }
+    if let Some(artist) = search_yt_music_artist(&ctx.proxy.http, trimmed).await {
+        if let Some(t) = artist.get("thumbnail").and_then(|v| v.as_str()) {
+            if !t.is_empty() {
+                return Ok(json!({ "ok": true, "thumbnail": t }));
+            }
+        }
+    }
+    let tracks = search_yt_music_innertube(&ctx.proxy.http, trimmed, 1).await;
+    if let Some(t) = tracks
+        .first()
+        .and_then(|x| x.get("thumbnail"))
+        .and_then(|v| v.as_str())
+    {
+        if !t.is_empty() {
+            return Ok(json!({ "ok": true, "thumbnail": t }));
+        }
+    }
+    Ok(json!({ "ok": false, "thumbnail": "" }))
+}
+
+#[tauri::command]
 async fn artist_get_tracks(
     ctx: State<'_, Arc<AppCtx>>,
     name: String,
@@ -774,28 +803,34 @@ async fn playlist_precache(
             if vid.is_empty() && !title.is_empty() {
                 let q = format!("{} {}", artist, title);
                 let found = search_yt_music_innertube(&ctx_arc.proxy.http, &q, 1).await;
-                if let Some(fvid) = found
-                    .first()
-                    .and_then(|x| x.get("videoId"))
-                    .and_then(|v| v.as_str())
-                {
-                    vid = fvid.to_string();
-                    // Guardar el videoId resuelto en library.json para no buscarlo nunca más
-                    if !tr_id.is_empty() {
-                        let _g = ctx_arc.lib_lock.lock();
-                        let mut lib = ctx_arc.load_library();
-                        let mut changed = false;
-                        if let Some(arr) = lib.get_mut("tracks").and_then(|v| v.as_array_mut()) {
-                            for item in arr.iter_mut() {
-                                if item.get("id").and_then(|v| v.as_str()) == Some(tr_id.as_str()) {
-                                    item["videoId"] = json!(vid);
-                                    changed = true;
-                                    break;
+                if let Some(first_item) = found.first() {
+                    if let Some(fvid) = first_item.get("videoId").and_then(|v| v.as_str()) {
+                        vid = fvid.to_string();
+                        let real_thumb = first_item
+                            .get("thumbnail")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        // Guardar el videoId y portada real en library.json para no buscarlo nunca más
+                        if !tr_id.is_empty() {
+                            let _g = ctx_arc.lib_lock.lock();
+                            let mut lib = ctx_arc.load_library();
+                            let mut changed = false;
+                            if let Some(arr) = lib.get_mut("tracks").and_then(|v| v.as_array_mut()) {
+                                for item in arr.iter_mut() {
+                                    if item.get("id").and_then(|v| v.as_str()) == Some(tr_id.as_str()) {
+                                        item["videoId"] = json!(vid);
+                                        if !real_thumb.is_empty() {
+                                            item["thumbnailUrl"] = json!(real_thumb);
+                                        }
+                                        changed = true;
+                                        break;
+                                    }
                                 }
                             }
-                        }
-                        if changed {
-                            ctx_arc.save_library(&lib);
+                            if changed {
+                                ctx_arc.save_library(&lib);
+                            }
                         }
                     }
                 }
@@ -1633,6 +1668,7 @@ fn main() {
             track_delete,
             profile_update,
             source_analyze,
+            artist_get_photo,
             artist_get_tracks,
             stream_resolve,
             playlist_precache,

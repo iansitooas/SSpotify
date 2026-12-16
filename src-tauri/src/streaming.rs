@@ -600,11 +600,12 @@ pub async fn analyze_spotify_url(
                 .trim()
                 .to_string();
             let dur_ms = t.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+            let track_thumb = if kind == "playlist" { "" } else { cover.as_str() };
             items.push(json!({
                 "title": title,
                 "artist": artist,
                 "duration": dur_ms / 1000,
-                "thumbnail": cover,
+                "thumbnail": track_thumb,
                 "searchQuery": format!("{} - {} audio", artist, title)
             }));
         }
@@ -689,13 +690,18 @@ pub async fn analyze_spotify_url(
                                                 .filter(|s| !s.is_empty())
                                                 .unwrap_or_else(|| "Spotify".to_string());
                                             let dur_ms = mj.get("duration").and_then(|v| v.as_u64()).unwrap_or(0);
+                                            let alb_cov = mj
+                                                .pointer("/album/cover_group/image/0/file_id")
+                                                .and_then(|v| v.as_str())
+                                                .map(|fid| format!("https://i.scdn.co/image/{}", fid))
+                                                .unwrap_or_default();
                                             Some((
                                                 ord,
                                                 json!({
                                                     "title": title,
                                                     "artist": artist,
                                                     "duration": dur_ms / 1000,
-                                                    "thumbnail": cov,
+                                                    "thumbnail": alb_cov,
                                                     "searchQuery": format!("{} - {} audio", artist, title)
                                                 }),
                                             ))

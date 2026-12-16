@@ -15,6 +15,7 @@
     getLibrary: () => invoke('library_get'),
     setTitleBarOverlay: () => Promise.resolve({ ok: true }),
     analyzeSource: (query) => invoke('source_analyze', { query }),
+    getArtistPhoto: (name) => invoke('artist_get_photo', { name: name || '' }),
     getArtistTracks: (artist) =>
       invoke('artist_get_tracks', {
         name: artist?.name || '',

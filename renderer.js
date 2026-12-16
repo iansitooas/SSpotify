@@ -3460,13 +3460,79 @@ function recordFluxRecentTrack(track) {
   } catch {}
 }
 
-function getTrackCoverSrcForHome(t) {
+const FLUX_ARTIST_PHOTOS_KEY = 'flux_artist_photos_v1';
+let fluxArtistPhotoCache = {};
+try {
+  fluxArtistPhotoCache = JSON.parse(localStorage.getItem(FLUX_ARTIST_PHOTOS_KEY) || '{}') || {};
+} catch {
+  fluxArtistPhotoCache = {};
+}
+const fluxArtistPhotoInflight = new Set();
+
+function saveArtistPhotoCache() {
+  try {
+    localStorage.setItem(FLUX_ARTIST_PHOTOS_KEY, JSON.stringify(fluxArtistPhotoCache));
+  } catch {}
+}
+
+function getSharedPlaylistCoverUrls() {
+  const counts = new Map();
+  for (const t of library.tracks || []) {
+    const u = String(t.thumbnailUrl || t.coverPath || '').trim();
+    if (u && /^https?:\/\//i.test(u)) {
+      counts.set(u, (counts.get(u) || 0) + 1);
+    }
+  }
+  const shared = new Set();
+  for (const [u, c] of counts.entries()) {
+    // Si la misma URL HTTP aparece en 3+ canciones distintas (o es imagen custom de playlist de Spotify), es foto de playlist, no de la canción
+    if (c >= 3 || u.includes('image-cdn-ak.spotifycdn.com') || u.includes('mosaic.scdn.co')) {
+      shared.add(u);
+    }
+  }
+  return shared;
+}
+
+function getTrackCoverSrcForHome(t, sharedSet = null) {
   if (!t) return '';
-  if (t.coverPath) return /^https?:\/\//i.test(t.coverPath) ? t.coverPath : toFileUrl(t.coverPath);
-  if (t.thumbnailUrl) return t.thumbnailUrl;
-  if (t.thumbnail) return t.thumbnail;
   const vid = extractItemVideoId(t);
+  const rawCover = t.coverPath
+    ? (/^https?:\/\//i.test(t.coverPath) ? t.coverPath : toFileUrl(t.coverPath))
+    : (t.thumbnailUrl || t.thumbnail || '');
+  const isSharedPlPhoto = Boolean(
+    rawCover &&
+      (rawCover.includes('image-cdn-ak.spotifycdn.com') ||
+        rawCover.includes('mosaic.scdn.co') ||
+        (sharedSet && sharedSet.has(rawCover)))
+  );
+  if (isSharedPlPhoto) {
+    return vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '';
+  }
+  if (rawCover) return rawCover;
   return vid ? `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` : '';
+}
+
+function requestArtistPhotoIfNeeded(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key || fluxArtistPhotoCache[key] || fluxArtistPhotoInflight.has(key) || !window.soundVault?.getArtistPhoto) {
+    return;
+  }
+  fluxArtistPhotoInflight.add(key);
+  window.soundVault
+    .getArtistPhoto(name)
+    .then((res) => {
+      if (res?.ok && res.thumbnail) {
+        fluxArtistPhotoCache[key] = res.thumbnail;
+        saveArtistPhotoCache();
+        if (document.getElementById('viewHome')?.classList.contains('active')) {
+          renderHomeView();
+        }
+      }
+    })
+    .catch(() => {})
+    .finally(() => {
+      fluxArtistPhotoInflight.delete(key);
+    });
 }
 
 function getPlaylistCoversForHome(pl) {
@@ -3540,6 +3606,7 @@ function renderHomeView() {
   const recentTracks = getFluxRecentTracks();
   const libTracks = library.tracks || [];
   const userName = library.profile?.username || 'ti';
+  const sharedPlCovers = getSharedPlaylistCoverUrls();
 
   // 1. 4x2 Quick Grid (playlists + canciones recientes)
   const quickEntries = [];
@@ -3557,11 +3624,12 @@ function renderHomeView() {
     const pool = recentTracks.length ? recentTracks : libTracks;
     for (const tr of pool) {
       if (quickEntries.length >= 8) break;
+      const trCov = getTrackCoverSrcForHome(tr, sharedPlCovers);
       quickEntries.push({
         type: 'track',
         track: tr,
         title: tr.title,
-        covers: getTrackCoverSrcForHome(tr) ? [getTrackCoverSrcForHome(tr)] : []
+        covers: trCov ? [trCov] : []
       });
     }
   }
@@ -3625,12 +3693,16 @@ function renderHomeView() {
   if (activeHomeFilter === 'all' || activeHomeFilter === 'music') {
     const srcPool = recentTracks.length ? recentTracks : libTracks;
     srcPool.slice(0, 8).forEach((tr) => {
+      const trCov = getTrackCoverSrcForHome(tr, sharedPlCovers);
+      const artKey = String(tr.artist || '').split(/,|•|ft\.|feat\./i)[0].trim().toLowerCase();
+      const fallbackArt = !trCov && artKey ? fluxArtistPhotoCache[artKey] || '' : '';
+      if (!trCov && artKey) requestArtistPhotoIfNeeded(String(tr.artist || '').split(/,|•|ft\.|feat\./i)[0].trim());
       recentCards.push({
         type: 'track',
         track: tr,
         title: tr.title,
         sub: tr.artist || 'Flux',
-        covers: getTrackCoverSrcForHome(tr) ? [getTrackCoverSrcForHome(tr)] : []
+        covers: (trCov || fallbackArt) ? [trCov || fallbackArt] : []
       });
     });
   }
@@ -3679,9 +3751,12 @@ function renderHomeView() {
     }
     const key = rawArtist.toLowerCase();
     if (!artistMap.has(key)) {
+      // Usar SIEMPRE foto real del artista (nunca la foto de la playlist)
+      const cachedArtPhoto = fluxArtistPhotoCache[key] || '';
+      if (!cachedArtPhoto) requestArtistPhotoIfNeeded(rawArtist);
       artistMap.set(key, {
         name: rawArtist,
-        cover: getTrackCoverSrcForHome(tr),
+        cover: cachedArtPhoto,
         desc: `Con ${rawArtist} y artistas similares`
       });
     }
@@ -3698,18 +3773,22 @@ function renderHomeView() {
   ];
   for (const fb of fallbackArtists) {
     if (artistMap.size >= 6) break;
-    if (!artistMap.has(fb.name.toLowerCase())) {
-      artistMap.set(fb.name.toLowerCase(), fb);
+    const key = fb.name.toLowerCase();
+    if (!artistMap.has(key)) {
+      const cached = fluxArtistPhotoCache[key] || '';
+      if (!cached) requestArtistPhotoIfNeeded(fb.name);
+      artistMap.set(key, { ...fb, cover: cached });
     }
   }
 
   const radioList = Array.from(artistMap.values()).slice(0, 6);
-  const allCovers = allTracks.map(getTrackCoverSrcForHome).filter(Boolean);
+  const distinctArtistPhotos = radioList.map((r) => r.cover).filter(Boolean);
 
   radioList.forEach((rad, i) => {
     const bg = RADIO_PALETTES[i % RADIO_PALETTES.length];
-    const sideL = allCovers[(i * 2 + 1) % Math.max(1, allCovers.length)] || rad.cover || '';
-    const sideR = allCovers[(i * 2 + 2) % Math.max(1, allCovers.length)] || rad.cover || '';
+    const otherPhotos = distinctArtistPhotos.filter((p) => p !== rad.cover);
+    const sideL = otherPhotos[i % otherPhotos.length] || '';
+    const sideR = otherPhotos[(i + 1) % otherPhotos.length] || '';
     const card = document.createElement('div');
     card.className = 'flux-radio-card';
     card.innerHTML = `
