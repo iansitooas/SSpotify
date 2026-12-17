@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.2";
+const APP_VERSION: &str = "2.3.3";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -625,10 +625,22 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
         search_yt_music_innertube(&ctx.proxy.http, trimmed, 15),
         search_yt_music_artist(&ctx.proxy.http, trimmed)
     );
-    // Pre-resolver en segundo plano los 2 primeros resultados para reproducción instantánea (0ms)
-    for item in items.iter().take(2) {
+    // Pre-resolver en segundo plano los 6 primeros resultados para reproducción instantánea
+    for item in items.iter().take(6) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             ctx.proxy.prefetch_stream_url(vid.to_string());
+        }
+    }
+    // Pre-cachear en disco el primer resultado para 0 ms al darle Play
+    if let Some(first) = items.first() {
+        if let Some(vid) = first.get("videoId").and_then(|v| v.as_str()) {
+            let p_clone = Arc::clone(&ctx.proxy);
+            let v_str = vid.to_string();
+            let t_str = first.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let a_str = first.get("artist").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            tokio::spawn(async move {
+                p_clone.precache_track_to_disk(v_str, t_str, a_str).await;
+            });
         }
     }
     Ok(json!({
@@ -679,7 +691,7 @@ async fn artist_get_tracks(
 ) -> Result<Value, String> {
     let bid = browse_id.unwrap_or_default();
     let items = get_yt_music_artist_tracks(&ctx.proxy.http, &name, &bid, 40).await;
-    for item in items.iter().take(2) {
+    for item in items.iter().take(6) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             ctx.proxy.prefetch_stream_url(vid.to_string());
         }
@@ -732,12 +744,36 @@ async fn stream_resolve(
             track.get("title").and_then(|v| v.as_str()).unwrap_or("")
         );
         let found = search_yt_music_innertube(&ctx.proxy.http, &q, 1).await;
-        if let Some(first_vid) = found
-            .first()
-            .and_then(|x| x.get("videoId"))
-            .and_then(|v| v.as_str())
-        {
-            vid = first_vid.to_string();
+        if let Some(first_item) = found.first() {
+            if let Some(first_vid) = first_item.get("videoId").and_then(|v| v.as_str()) {
+                vid = first_vid.to_string();
+                let tr_id = track.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                if !tr_id.is_empty() {
+                    let real_thumb = first_item
+                        .get("thumbnail")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let _g = ctx.lib_lock.lock();
+                    let mut lib = ctx.load_library();
+                    let mut changed = false;
+                    if let Some(arr) = lib.get_mut("tracks").and_then(|v| v.as_array_mut()) {
+                        for item in arr.iter_mut() {
+                            if item.get("id").and_then(|v| v.as_str()) == Some(tr_id.as_str()) {
+                                item["videoId"] = json!(vid);
+                                if !real_thumb.is_empty() {
+                                    item["thumbnailUrl"] = json!(real_thumb);
+                                }
+                                changed = true;
+                                break;
+                            }
+                        }
+                    }
+                    if changed {
+                        ctx.save_library(&lib);
+                    }
+                }
+            }
         }
     }
     if vid.is_empty() {
@@ -745,6 +781,9 @@ async fn stream_resolve(
     }
 
     let cached = ctx.proxy.get_cached_file(&vid).is_some();
+    if !cached {
+        ctx.proxy.prefetch_stream_url(vid.clone());
+    }
     let title = track.get("title").and_then(|v| v.as_str()).unwrap_or("");
     let artist = track.get("artist").and_then(|v| v.as_str()).unwrap_or("");
     let refresh_qs = if force_refresh.unwrap_or(false) {
@@ -767,6 +806,18 @@ async fn stream_resolve(
         "streamUrl": stream_url,
         "cached": cached
     }))
+}
+
+#[tauri::command]
+async fn track_prefetch(
+    ctx: State<'_, Arc<AppCtx>>,
+    video_id: String,
+) -> Result<(), String> {
+    let vid = video_id.trim().to_string();
+    if !vid.is_empty() {
+        ctx.proxy.prefetch_stream_url(vid);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1526,12 +1577,14 @@ fn main() {
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
 
+    let persisted_urls = ProxySharedState::load_persisted_url_cache(&cache);
     let proxy = Arc::new(ProxySharedState {
         http: http_client,
         cache_dir: cache,
         covers_dir: covers.clone(),
         ytdlp_path: ytdlp.clone(),
-        url_cache: Mutex::new(HashMap::new()),
+        url_cache: Mutex::new(persisted_urls),
+        inflight_resolve: Mutex::new(HashMap::new()),
         bg_downloads: Mutex::new(HashSet::new()),
         now_playing: Mutex::new(NowPlayingState {
             app: "Flux".to_string(),
@@ -1671,6 +1724,7 @@ fn main() {
             artist_get_photo,
             artist_get_tracks,
             stream_resolve,
+            track_prefetch,
             playlist_precache,
             download_start,
             download_cancel,

@@ -715,6 +715,9 @@ function renderTracksTable() {
     row.addEventListener('dragleave', () => {
       row.classList.remove('drag-over-top', 'drag-over-bottom');
     });
+    if (typeof attachHoverPrefetch === 'function') {
+      attachHoverPrefetch(row, track);
+    }
 
     row.addEventListener('drop', (e) => {
       e.preventDefault();
@@ -1188,24 +1191,32 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
   const needsStream = !track.filePath;
 
   if (needsStream) {
-    npArtist.textContent = `${track.artist} • ⚡ Cargando...`;
-    let res;
-    try {
-      res = await window.soundVault.resolveStreamUrl(track);
-    } catch (err) {
-      res = { ok: false, error: err.message };
+    const directVid = window.__IS_TAURI__ ? extractItemVideoId(track) : '';
+    if (directVid) {
+      const directUrl = `http://127.0.0.1:4848/stream-proxy/${encodeURIComponent(directVid)}?title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`;
+      audio.crossOrigin = 'anonymous';
+      audio.src = directUrl;
+      npArtist.textContent = track.artist;
+    } else {
+      npArtist.textContent = `${track.artist} • ⚡ Cargando...`;
+      let res;
+      try {
+        res = await window.soundVault.resolveStreamUrl(track);
+      } catch (err) {
+        res = { ok: false, error: err.message };
+      }
+      if (isStale()) return;
+      if (!res.ok) {
+        npArtist.textContent = `${track.artist} • ⚠️ No disponible`;
+        skipAfterFailure(`⚠️ ${res.error || 'No se pudo reproducir esta canción'}`);
+        return;
+      }
+      const targetSrc = res.localFilePath ? toFileUrl(res.localFilePath) : res.streamUrl;
+      if (targetSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
+      else audio.removeAttribute('crossorigin');
+      audio.src = targetSrc;
+      npArtist.textContent = `${track.artist}${res.cached ? ' • ⚡ Caché' : ''}`;
     }
-    if (isStale()) return;
-    if (!res.ok) {
-      npArtist.textContent = `${track.artist} • ⚠️ No disponible`;
-      skipAfterFailure(`⚠️ ${res.error || 'No se pudo reproducir esta canción'}`);
-      return;
-    }
-    const targetSrc = res.localFilePath ? toFileUrl(res.localFilePath) : res.streamUrl;
-    if (targetSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
-    else audio.removeAttribute('crossorigin');
-    audio.src = targetSrc;
-    npArtist.textContent = `${track.artist}${res.cached ? ' • ⚡ Caché' : ''}`;
   } else {
     const localSrc = toFileUrl(track.filePath);
     if (localSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
@@ -3813,6 +3824,44 @@ function renderHomeView() {
     `;
     card.onclick = () => startRadioStationFromHome(rad.name);
     radiosRow.appendChild(card);
+  });
+
+  // Pre-cargar en caché LRU las primeras 6 canciones de Inicio al abrir Flux
+  if (!homeInitialPrecacheDone && window.soundVault?.precacheTracks) {
+    const toPrecache = [];
+    for (const e of quickEntries) {
+      if (e.type === 'track' && e.track) toPrecache.push(e.track);
+    }
+    for (const c of recentCards) {
+      if (c.type === 'track' && c.track) toPrecache.push(c.track);
+    }
+    if (toPrecache.length) {
+      homeInitialPrecacheDone = true;
+      window.soundVault.precacheTracks(toPrecache.slice(0, 6)).catch(() => {});
+    }
+  }
+}
+
+let homeInitialPrecacheDone = false;
+const hoverPrefetchedVids = new Set();
+
+function attachHoverPrefetch(el, track) {
+  if (!el || !track || track.filePath || !window.soundVault?.prefetchTrack) return;
+  const vid = extractItemVideoId(track);
+  if (!vid || hoverPrefetchedVids.has(vid)) return;
+  let timer = null;
+  el.addEventListener('mouseenter', () => {
+    if (hoverPrefetchedVids.has(vid)) return;
+    timer = setTimeout(() => {
+      hoverPrefetchedVids.add(vid);
+      window.soundVault.prefetchTrack(vid).catch(() => {});
+    }, 60);
+  });
+  el.addEventListener('mouseleave', () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
   });
 }
 

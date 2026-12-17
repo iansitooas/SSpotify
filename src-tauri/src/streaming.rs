@@ -37,7 +37,7 @@ pub struct CachedStreamEntry {
     pub artist: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct MemStreamUrl {
     pub url: String,
     pub mime_type: String,
@@ -71,6 +71,7 @@ pub struct ProxySharedState {
     pub covers_dir: PathBuf,
     pub ytdlp_path: PathBuf,
     pub url_cache: Mutex<HashMap<String, MemStreamUrl>>,
+    pub inflight_resolve: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     pub bg_downloads: Mutex<HashSet<String>>,
     pub now_playing: Mutex<NowPlayingState>,
     pub library_file: PathBuf,
@@ -86,6 +87,35 @@ impl ProxySharedState {
 
     fn index_path(&self) -> PathBuf {
         self.cache_dir.join("index.json")
+    }
+
+    fn url_cache_path(&self) -> PathBuf {
+        self.cache_dir.join("url_cache.json")
+    }
+
+    pub fn load_persisted_url_cache(cache_dir: &std::path::Path) -> HashMap<String, MemStreamUrl> {
+        let p = cache_dir.join("url_cache.json");
+        let raw = match fs::read_to_string(&p) {
+            Ok(s) => s,
+            Err(_) => return HashMap::new(),
+        };
+        let mut map: HashMap<String, MemStreamUrl> =
+            serde_json::from_str(&raw).unwrap_or_default();
+        let now = Self::now_ms();
+        let ttl = 3 * 60 * 60 * 1000;
+        map.retain(|_, v| now.saturating_sub(v.fetched_at) < ttl);
+        map
+    }
+
+    fn save_persisted_url_cache(&self) {
+        let snapshot: HashMap<String, MemStreamUrl> = match self.url_cache.lock() {
+            Ok(g) => g.clone(),
+            Err(_) => return,
+        };
+        let _ = fs::create_dir_all(&self.cache_dir);
+        if let Ok(s) = serde_json::to_string(&snapshot) {
+            let _ = fs::write(self.url_cache_path(), s);
+        }
     }
 
     pub fn load_cache_index(&self) -> HashMap<String, CachedStreamEntry> {
@@ -171,7 +201,7 @@ impl ProxySharedState {
             .http
             .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .header("User-Agent", ANDROID_VR_UA)
-            .timeout(std::time::Duration::from_secs(6))
+            .timeout(std::time::Duration::from_secs(4))
             .json(&body)
             .send()
             .await
@@ -269,24 +299,61 @@ impl ProxySharedState {
         if !force_refresh {
             if let Ok(cache) = self.url_cache.lock() {
                 if let Some(m) = cache.get(video_id) {
-                    if now.saturating_sub(m.fetched_at) < 2 * 60 * 60 * 1000 {
+                    if now.saturating_sub(m.fetched_at) < 3 * 60 * 60 * 1000 {
                         return Some(m.clone());
                     }
                 }
             }
         }
 
+        // Deduplicar resoluciones simultáneas del mismo videoId (prefetch + play)
+        let mut waiter: Option<Arc<tokio::sync::Notify>> = None;
+        let mut is_leader = false;
+        if let Ok(mut inf) = self.inflight_resolve.lock() {
+            if let Some(n) = inf.get(video_id) {
+                waiter = Some(Arc::clone(n));
+            } else {
+                let n = Arc::new(tokio::sync::Notify::new());
+                inf.insert(video_id.to_string(), Arc::clone(&n));
+                waiter = Some(n);
+                is_leader = true;
+            }
+        }
+
+        if !is_leader {
+            if let Some(n) = waiter {
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(6), n.notified()).await;
+            }
+            if let Ok(cache) = self.url_cache.lock() {
+                if let Some(m) = cache.get(video_id) {
+                    return Some(m.clone());
+                }
+            }
+        }
+
         // 1. Camino ultra rápido (~250ms): InnerTube ANDROID_VR directo en Rust (sin arrancar Python/yt-dlp)
         let info = match self.resolve_via_innertube(video_id).await {
-            Some(i) => i,
+            Some(i) => Some(i),
             // 2. Fallback automático a yt-dlp.exe si InnerTube no devuelve URL directa
-            None => self.resolve_via_ytdlp(video_id).await?,
+            None => self.resolve_via_ytdlp(video_id).await,
         };
 
-        if let Ok(mut cache) = self.url_cache.lock() {
-            cache.insert(video_id.to_string(), info.clone());
+        if let Some(ref resolved) = info {
+            if let Ok(mut cache) = self.url_cache.lock() {
+                cache.insert(video_id.to_string(), resolved.clone());
+            }
+            self.save_persisted_url_cache();
         }
-        Some(info)
+
+        if is_leader {
+            if let Ok(mut inf) = self.inflight_resolve.lock() {
+                if let Some(n) = inf.remove(video_id) {
+                    n.notify_waiters();
+                }
+            }
+        }
+
+        info
     }
 
     pub fn prefetch_stream_url(self: &Arc<Self>, video_id: String) {
@@ -1513,9 +1580,20 @@ async fn handle_stream_proxy(
         None => return (StatusCode::BAD_GATEWAY, "Stream unavailable").into_response(),
     };
 
+    let incoming_range = headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_string());
+    // Pedir burst inicial de 512 KB cuando WebView2 solicita bytes=0- para evitar throttling de googlevideo.com
+    let effective_range: Option<String> = match incoming_range.as_deref() {
+        Some("bytes=0-") => Some("bytes=0-524287".to_string()),
+        Some(r) => Some(r.to_string()),
+        None => None,
+    };
+
     let mut req = state.http.get(&info.url).header("User-Agent", &info.user_agent);
-    if let Some(r) = headers.get(header::RANGE) {
-        req = req.header(header::RANGE, r);
+    if let Some(ref r) = effective_range {
+        req = req.header(header::RANGE, r.as_str());
     }
 
     let mut up_res = match req.send().await {
@@ -1529,10 +1607,11 @@ async fn handle_stream_proxy(
             if let Ok(mut cache) = state.url_cache.lock() {
                 cache.insert(vid.clone(), fallback.clone());
             }
+            state.save_persisted_url_cache();
             info = fallback;
             let mut retry_req = state.http.get(&info.url).header("User-Agent", &info.user_agent);
-            if let Some(r) = headers.get(header::RANGE) {
-                retry_req = retry_req.header(header::RANGE, r);
+            if let Some(ref r) = effective_range {
+                retry_req = retry_req.header(header::RANGE, r.as_str());
             }
             if let Ok(r2) = retry_req.send().await {
                 up_res = r2;
@@ -1633,6 +1712,21 @@ async fn handle_cover(
 }
 
 pub fn start_proxy_server(state: Arc<ProxySharedState>) {
+    // Pre-calentar conexiones TLS/HTTP2 a YouTube y YouTube Music en segundo plano
+    let warm_http = state.http.clone();
+    tokio::spawn(async move {
+        let _ = tokio::join!(
+            warm_http
+                .get("https://www.youtube.com/generate_204")
+                .header("User-Agent", ANDROID_VR_UA)
+                .send(),
+            warm_http
+                .get("https://music.youtube.com/generate_204")
+                .header("User-Agent", CHROME_UA)
+                .send()
+        );
+    });
+
     tokio::spawn(async move {
         let cors = CorsLayer::new()
             .allow_origin(Any)
