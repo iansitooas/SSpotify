@@ -2210,7 +2210,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.4.4</span>
+        <span id="otaHeaderVersion">v2.4.5</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -4882,7 +4882,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.4.4';
+    const CURRENT_CLIENT_VERSION = '2.4.5';
 
     // ==================== FLUX JAM EN VIVO (COMPATIBLE PC <-> CELULAR) ====================
     let activeMobileJamRoom = '';
@@ -5474,17 +5474,9 @@
         if (e.target === modal) modal.style.display = 'none';
       });
 
-      document.getElementById('btnMobileAccGoogle')?.addEventListener('click', () => {
-        const redirect = encodeURIComponent(window.location.href.split('#')[0].split('?')[0]);
-        const url = SUPA_URL + '/auth/v1/authorize?provider=google&redirect_to=' + redirect + '&prompt=select_account';
-        window.location.href = url;
-      });
-
-      // Detectar retorno de OAuth Google (#access_token=...)
-      (async () => {
-        const hashStr = (window.location.hash || '').replace(/^#/, '');
+      async function handleMobileOAuthHash(hashStr) {
         if (!hashStr || !hashStr.includes('access_token=')) return;
-        const hp = new URLSearchParams(hashStr);
+        const hp = new URLSearchParams(hashStr.replace(/^#/, ''));
         const access_token = hp.get('access_token') || '';
         const refresh_token = hp.get('refresh_token') || '';
         const expires_in = Number(hp.get('expires_in') || 3600);
@@ -5501,11 +5493,27 @@
             expires_at: Math.floor(Date.now() / 1000) + expires_in,
             user
           });
-          history.replaceState(null, '', window.location.pathname + window.location.search);
+          try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch {}
           refreshMobileAccountUI();
           showToast('✓ Sesión iniciada con Google');
         } catch {}
-      })();
+      }
+
+      window.onNativeOAuthCallback = (frag) => handleMobileOAuthHash(String(frag || ''));
+
+      document.getElementById('btnMobileAccGoogle')?.addEventListener('click', () => {
+        if (window.SSpotifyNative && typeof window.SSpotifyNative.openOAuthUrl === 'function') {
+          const url = SUPA_URL + '/auth/v1/authorize?provider=google&redirect_to=' + encodeURIComponent('flux://auth/callback') + '&prompt=select_account';
+          window.SSpotifyNative.openOAuthUrl(url);
+          return;
+        }
+        const redirect = encodeURIComponent(window.location.href.split('#')[0].split('?')[0]);
+        const url = SUPA_URL + '/auth/v1/authorize?provider=google&redirect_to=' + redirect + '&prompt=select_account';
+        window.location.href = url;
+      });
+
+      // Detectar retorno de OAuth Google (#access_token=...)
+      handleMobileOAuthHash(window.location.hash || '');
 
       document.getElementById('btnMobileAccLogin')?.addEventListener('click', async () => {
         const email = (document.getElementById('mobileAccEmail')?.value || '').trim();

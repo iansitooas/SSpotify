@@ -104,6 +104,17 @@ public class MainActivity extends AppCompatActivity {
 
     public class SSpotifyNativeBridge {
         @JavascriptInterface
+        public void openOAuthUrl(String url) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            });
+        }
+
+        @JavascriptInterface
         public void checkForUpdates() {
             checkOtaUpdates(true);
         }
@@ -349,6 +360,30 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOAuthDeepLink(intent);
+    }
+
+    private void handleOAuthDeepLink(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri data = intent.getData();
+        if (!"flux".equals(data.getScheme())) return;
+        String raw = data.toString();
+        String frag = "";
+        int h = raw.indexOf('#');
+        if (h >= 0) frag = raw.substring(h + 1);
+        else if (data.getQuery() != null) frag = data.getQuery();
+        final String safeFrag = frag.replace("\\", "\\\\").replace("'", "\\'");
+        if (webView != null && !safeFrag.isEmpty()) {
+            runOnUiThread(() -> webView.evaluateJavascript(
+                    "if (window.onNativeOAuthCallback) window.onNativeOAuthCallback('" + safeFrag + "');",
+                    null));
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
