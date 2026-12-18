@@ -1380,6 +1380,11 @@ if ('mediaSession' in navigator) {
         syncDesktopPresenceAndMediaSession(true);
       }
     });
+    navigator.mediaSession.setActionHandler('stop', () => {
+      if (!audio.paused) audio.pause();
+      audio.currentTime = 0;
+      syncDesktopPresenceAndMediaSession(true);
+    });
   } catch {}
 }
 
@@ -1596,19 +1601,25 @@ btnPrev.addEventListener('click', playPrev);
 // Atajos globales recibidos desde el proceso principal (Fn + F6/F7/F8 o Teclas Multimedia de Windows)
 if (window.soundVault && typeof window.soundVault.onMediaKey === 'function') {
   window.soundVault.onMediaKey((action) => {
-    if (action === 'toggle-play') {
+    if (action === 'toggle-play' || action === 'play-pause') {
       togglePlay();
       showToast(audio.paused ? '⏸ Pausa' : '▶ Reproduciendo');
-    } else if (action === 'next-track') {
+    } else if (action === 'play') {
+      if (audio.paused) togglePlay();
+    } else if (action === 'next-track' || action === 'next') {
       playNext();
       showToast('⏭ Canción siguiente');
-    } else if (action === 'prev-track') {
+    } else if (action === 'prev-track' || action === 'previous') {
       playPrev();
       showToast('⏮ Canción anterior');
-    } else if (action === 'pause') {
+    } else if (action === 'pause' || action === 'stop') {
       if (!audio.paused) {
         audio.pause();
         if (activeJamRoom) broadcastJamTrackState('pause');
+      }
+      if (action === 'stop') {
+        audio.currentTime = 0;
+        showToast('⏹ Detenido');
       }
     }
   });
@@ -2570,6 +2581,7 @@ async function handleAnalyze() {
     return;
   }
 
+  lastAnalyzedIsArtistPlaylist = false;
   const { collectionTitle, items, sourceType, targetPlaylistCleanName, artist } = res.data;
   const uniqueSelectedSoFar = [];
   analyzedItems = items.map((item) => {
@@ -2659,6 +2671,7 @@ async function openArtistPlaylist(artist, autoPlay = false) {
   }
 
   const { collectionTitle, items, targetPlaylistCleanName } = res.data;
+  lastAnalyzedIsArtistPlaylist = true;
   analyzedItems = items.map((item) => ({ ...item, selected: true }));
 
   analyzedCollectionTitle.textContent = collectionTitle;
@@ -2694,8 +2707,10 @@ async function openArtistPlaylist(artist, autoPlay = false) {
     const playArtistQueue = () => {
       const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
       if (!streamQueue.length) return;
+      isShuffle = false;
+      btnShuffleToggle?.classList.remove('active');
       startPlaybackFromList(streamQueue, 0);
-      showToast(`▶ Reproduciendo playlist de ${artist.name} (${streamQueue.length} temas)`);
+      showToast(`▶ Reproduciendo playlist de ${artist.name} (${streamQueue.length} temas en orden)`);
     };
 
     banner.querySelector('#btnArtistPlaylistPlay')?.addEventListener('click', (e) => {
@@ -2733,9 +2748,13 @@ async function openArtistPlaylist(artist, autoPlay = false) {
 
   if (autoPlay && analyzedItems.length) {
     const streamQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+    isShuffle = false;
+    btnShuffleToggle?.classList.remove('active');
     startPlaybackFromList(streamQueue, 0);
   }
 }
+
+let lastAnalyzedIsArtistPlaylist = false;
 
 function buildStreamTrackFromSearchItem(item) {
   const ytMatch = String(item?.url || item?.sourceUrl || '').match(
@@ -2757,7 +2776,15 @@ function buildStreamTrackFromSearchItem(item) {
   };
 }
 
-function handlePlayOrDownloadSearchResult(item) {
+function handlePlayOrDownloadSearchResult(item, idx = -1) {
+  if (lastAnalyzedIsArtistPlaylist && analyzedItems.length > 0) {
+    const targetIdx = idx >= 0 ? idx : Math.max(0, analyzedItems.indexOf(item));
+    const artistQueue = analyzedItems.map((it) => findMatchingLocalTrack(it) || buildStreamTrackFromSearchItem(it));
+    isShuffle = false;
+    btnShuffleToggle?.classList.remove('active');
+    startPlaybackFromList(artistQueue, targetIdx);
+    return;
+  }
   const existing = findMatchingLocalTrack(item);
   if (existing && existing.filePath) {
     startPlaybackWithRecommendations(existing, item);
@@ -2809,7 +2836,7 @@ function renderAnalyzedItems(isCollection = lastAnalyzedIsCollection) {
 
   topResultCard.onclick = (e) => {
     if (e.target.closest('#btnTopResultMore')) return;
-    handlePlayOrDownloadSearchResult(top);
+    handlePlayOrDownloadSearchResult(top, 0);
   };
   topResultCard.querySelector('#btnTopResultMore')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2885,10 +2912,10 @@ function renderAnalyzedItems(isCollection = lastAnalyzedIsCollection) {
     }
 
     div.querySelector('.analyzed-thumb-wrap').addEventListener('click', () => {
-      handlePlayOrDownloadSearchResult(item);
+      handlePlayOrDownloadSearchResult(item, idx);
     });
     div.querySelector('.analyzed-item-meta').addEventListener('click', () => {
-      handlePlayOrDownloadSearchResult(item);
+      handlePlayOrDownloadSearchResult(item, idx);
     });
 
     div.querySelector('.btn-search-more').addEventListener('click', (e) => {

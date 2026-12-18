@@ -28,9 +28,21 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
 
 #[cfg(windows)]
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
+
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.5";
+const APP_VERSION: &str = "2.3.6";
+
+enum SmtcUpdate {
+    State {
+        title: String,
+        artist: String,
+        cover_url: String,
+        playing: bool,
+    },
+}
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -41,6 +53,7 @@ struct AppCtx {
     ffmpeg_path: PathBuf,
     proxy: Arc<ProxySharedState>,
     discord: Arc<DiscordRpc>,
+    smtc_tx: Mutex<Option<std::sync::mpsc::Sender<SmtcUpdate>>>,
     cancel_dl: Arc<AtomicBool>,
     lib_lock: Mutex<()>,
 }
@@ -1351,6 +1364,17 @@ fn presence_update(app: AppHandle, ctx: State<Arc<AppCtx>>, data: Value) -> Valu
         };
     }
 
+    if let Ok(guard) = ctx.smtc_tx.lock() {
+        if let Some(tx) = guard.as_ref() {
+            let _ = tx.send(SmtcUpdate::State {
+                title: title.clone(),
+                artist: artist.clone(),
+                cover_url: cover.clone(),
+                playing,
+            });
+        }
+    }
+
     let rpc = ctx.discord.clone();
     let tid = track_id.to_string();
     std::thread::spawn(move || {
@@ -1646,9 +1670,12 @@ fn main() {
         ffmpeg_path: ffmpeg,
         proxy: proxy.clone(),
         discord: Arc::new(DiscordRpc::new()),
+        smtc_tx: Mutex::new(None),
         cancel_dl: Arc::new(AtomicBool::new(false)),
         lib_lock: Mutex::new(()),
     });
+
+    let ctx_setup = Arc::clone(&ctx);
 
     tauri::Builder::default()
         .plugin(
@@ -1685,6 +1712,77 @@ fn main() {
                 Code::MediaStop,
             ] {
                 let _ = app.global_shortcut().register(Shortcut::new(None, code));
+            }
+
+            // Integración nativa con Windows SMTC (System Media Transport Controls)
+            #[cfg(windows)]
+            {
+                if let Some(win) = app.get_webview_window("main") {
+                    if let Ok(hwnd) = win.hwnd() {
+                        let hwnd_raw = hwnd.0 as isize;
+                        let app_smtc = app.handle().clone();
+                        let (tx, rx) = std::sync::mpsc::channel::<SmtcUpdate>();
+                        if let Ok(mut g) = ctx_setup.smtc_tx.lock() {
+                            *g = Some(tx);
+                        }
+                        std::thread::spawn(move || {
+                            let config = PlatformConfig {
+                                dbus_name: "flux",
+                                display_name: "Flux",
+                                hwnd: Some(hwnd_raw as *mut std::ffi::c_void),
+                            };
+                            if let Ok(mut controls) = MediaControls::new(config) {
+                                let _ = controls.attach(move |event: MediaControlEvent| {
+                                    let act = match event {
+                                        MediaControlEvent::Play => Some("play"),
+                                        MediaControlEvent::Pause => Some("pause"),
+                                        MediaControlEvent::Toggle => Some("play-pause"),
+                                        MediaControlEvent::Next => Some("next"),
+                                        MediaControlEvent::Previous => Some("previous"),
+                                        MediaControlEvent::Stop => Some("stop"),
+                                        _ => None,
+                                    };
+                                    if let Some(a) = act {
+                                        let _ = app_smtc.emit("media-key", a);
+                                    }
+                                });
+                                while let Ok(msg) = rx.recv() {
+                                    match msg {
+                                        SmtcUpdate::State {
+                                            title,
+                                            artist,
+                                            cover_url,
+                                            playing,
+                                        } => {
+                                            if !title.is_empty() {
+                                                let _ = controls.set_metadata(MediaMetadata {
+                                                    title: Some(&title),
+                                                    artist: if artist.is_empty() {
+                                                        None
+                                                    } else {
+                                                        Some(&artist)
+                                                    },
+                                                    cover_url: if cover_url.starts_with("http") {
+                                                        Some(&cover_url)
+                                                    } else {
+                                                        None
+                                                    },
+                                                    ..Default::default()
+                                                });
+                                            }
+                                            let pb = if playing {
+                                                MediaPlayback::Playing { progress: None }
+                                            } else {
+                                                MediaPlayback::Paused { progress: None }
+                                            };
+                                            let _ = controls.set_playback(pb);
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                    }
+                }
             }
 
             // Icono en la bandeja del sistema (System Tray) con controles rápidos

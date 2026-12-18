@@ -1,6 +1,6 @@
 [package]
 name = "sspotify"
-version = "2.3.5"
+version = "2.3.6"
 description = "Flux — Pure speed, pure sound (Tauri v2 + Rust)"
 authors = ["Flux"]
 edition = "2021"
@@ -24,6 +24,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 base64 = "0.22"
 flate2 = "1"
 rfd = "0.15"
+souvlaki = "0.8"
 
 [profile.release]
 opt-level = "s"
