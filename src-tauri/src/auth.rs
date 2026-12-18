@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+pub const DEFAULT_SUPABASE_URL: &str = "https://jtfzycddaaobzasnsgbl.supabase.co";
+pub const DEFAULT_SUPABASE_ANON_KEY: &str = "sb_publishable_HSxpavA4WXjfY1ooc3pcgA_2LNDTgLg";
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct CloudAuthState {
     pub supabase_url: String,
@@ -32,10 +35,16 @@ impl CloudAuth {
 
     pub fn new(data_dir: PathBuf, http: reqwest::Client) -> Self {
         let session_file = data_dir.join("auth_session.json");
-        let loaded: CloudAuthState = fs::read_to_string(&session_file)
+        let mut loaded: CloudAuthState = fs::read_to_string(&session_file)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        if loaded.supabase_url.trim().is_empty() {
+            loaded.supabase_url = DEFAULT_SUPABASE_URL.to_string();
+        }
+        if loaded.supabase_anon_key.trim().is_empty() {
+            loaded.supabase_anon_key = DEFAULT_SUPABASE_ANON_KEY.to_string();
+        }
         Self {
             session_file,
             http,
