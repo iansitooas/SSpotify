@@ -596,7 +596,6 @@ async function handleCloudOAuth(provider, btnId) {
 }
 
 document.getElementById('btnCloudGoogle')?.addEventListener('click', () => handleCloudOAuth('google', 'btnCloudGoogle'));
-document.getElementById('btnCloudDiscord')?.addEventListener('click', () => handleCloudOAuth('discord', 'btnCloudDiscord'));
 
 document.getElementById('btnCloudSyncPush')?.addEventListener('click', async () => {
   const btn = document.getElementById('btnCloudSyncPush');

@@ -367,7 +367,7 @@ impl CloudAuth {
 
     pub async fn oauth_login(&self, provider: String) -> Value {
         let prov = provider.trim().to_lowercase();
-        if prov != "google" && prov != "discord" {
+        if prov != "google" {
             return json!({ "ok": false, "error": "Proveedor no soportado" });
         }
 
