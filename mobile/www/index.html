@@ -2204,7 +2204,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.4.0</span>
+        <span id="otaHeaderVersion">v2.4.1</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -4839,7 +4839,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.4.0';
+    const CURRENT_CLIENT_VERSION = '2.4.1';
 
     // ==================== FLUX JAM EN VIVO (COMPATIBLE PC <-> CELULAR) ====================
     let activeMobileJamRoom = '';
@@ -5343,7 +5343,7 @@
 
     async function checkWebOtaUpdate(manual) {
       try {
-        const res = await fetch('https://iansitooas.github.io/SSpotify-App/ota/version.json?t=' + Date.now());
+        const res = await fetch('https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json?t=' + Date.now());
         if (!res.ok) throw new Error();
         const pkg = await res.json();
         const remoteVersion = pkg.version || CURRENT_CLIENT_VERSION;
