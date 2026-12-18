@@ -5379,7 +5379,7 @@
 
     async function checkWebOtaUpdate(manual) {
       try {
-        const res = await fetch('https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json?t=' + Date.now());
+        const res = await fetch('https://raw.githubusercontent.com/iansitooas/SSpotify/main/mobile/version.json?t=' + Date.now());
         if (!res.ok) throw new Error();
         const pkg = await res.json();
         const remoteVersion = pkg.version || CURRENT_CLIENT_VERSION;
