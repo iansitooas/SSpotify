@@ -389,7 +389,7 @@ impl CloudAuth {
         };
 
         let auth_url = format!(
-            "{}/auth/v1/authorize?provider={}&redirect_to={}",
+            "{}/auth/v1/authorize?provider={}&redirect_to={}&prompt=select_account",
             st.supabase_url, prov, redirect_url
         );
 
