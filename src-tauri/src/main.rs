@@ -35,7 +35,7 @@ use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, P
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.4.0";
+const APP_VERSION: &str = "2.4.2";
 
 enum SmtcUpdate {
     State {
