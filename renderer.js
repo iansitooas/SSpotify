@@ -434,6 +434,26 @@ document.getElementById('btnCloudLogout')?.addEventListener('click', async () =>
   showToast('Sesión cerrada');
 });
 
+async function handleCloudOAuth(provider, btnId) {
+  const btn = document.getElementById(btnId);
+  if (btn) btn.disabled = true;
+  showToast(`Abriendo navegador para conectar con ${provider === 'google' ? 'Google' : 'Discord'}...`);
+  try {
+    const res = await window.soundVault.authOAuthLogin(provider);
+    if (res?.ok) {
+      applyCloudAuthStatus(res.status);
+      showToast(`Sesión iniciada con ${provider === 'google' ? 'Google' : 'Discord'}`);
+    } else {
+      showToast(res?.error || 'No se pudo iniciar sesión');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+document.getElementById('btnCloudGoogle')?.addEventListener('click', () => handleCloudOAuth('google', 'btnCloudGoogle'));
+document.getElementById('btnCloudDiscord')?.addEventListener('click', () => handleCloudOAuth('discord', 'btnCloudDiscord'));
+
 document.getElementById('btnCloudSyncPush')?.addEventListener('click', async () => {
   const btn = document.getElementById('btnCloudSyncPush');
   if (btn) btn.disabled = true;

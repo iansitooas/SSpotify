@@ -152,6 +152,7 @@
         password: String(data?.password || '')
       }),
     authLogout: () => invoke('auth_logout'),
+    authOAuthLogin: (provider) => invoke('auth_oauth_login', { provider: String(provider || '') }),
     authSyncPush: (data) =>
       invoke('auth_sync_push', {
         theme: data?.theme || null,

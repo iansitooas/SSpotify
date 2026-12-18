@@ -364,6 +364,193 @@ impl CloudAuth {
             None => json!({ "ok": true, "found": false }),
         }
     }
+
+    pub async fn oauth_login(&self, provider: String) -> Value {
+        let prov = provider.trim().to_lowercase();
+        if prov != "google" && prov != "discord" {
+            return json!({ "ok": false, "error": "Proveedor no soportado" });
+        }
+
+        let st = self.snapshot();
+        if st.supabase_url.is_empty() || st.supabase_anon_key.is_empty() {
+            return json!({ "ok": false, "error": "Configurá primero el servidor Supabase" });
+        }
+
+        let port: u16 = 4851;
+        let redirect_url = format!("http://127.0.0.1:{}/auth/callback", port);
+        let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            Ok(l) => l,
+            Err(e) => {
+                return json!({
+                    "ok": false,
+                    "error": format!("No se pudo abrir el puerto local {}: {}", port, e)
+                })
+            }
+        };
+
+        let auth_url = format!(
+            "{}/auth/v1/authorize?provider={}&redirect_to={}",
+            st.supabase_url, prov, redirect_url
+        );
+
+        #[cfg(target_os = "windows")]
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &auth_url])
+            .spawn();
+        #[cfg(not(target_os = "windows"))]
+        let _ = std::process::Command::new("xdg-open").arg(&auth_url).spawn();
+
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(180);
+
+        loop {
+            let accept_res = tokio::time::timeout_at(deadline, listener.accept()).await;
+            let (mut sock, _) = match accept_res {
+                Ok(Ok(pair)) => pair,
+                Ok(Err(e)) => return json!({ "ok": false, "error": format!("Error OAuth: {}", e) }),
+                Err(_) => return json!({ "ok": false, "error": "Tiempo de espera agotado al iniciar sesión" }),
+            };
+
+            let mut buf = vec![0u8; 8192];
+            let n = match tokio::time::timeout(std::time::Duration::from_secs(5), sock.read(&mut buf)).await {
+                Ok(Ok(n)) if n > 0 => n,
+                _ => continue,
+            };
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let first_line = req.lines().next().unwrap_or("");
+
+            if first_line.starts_with("GET /auth/callback") {
+                let html = r#"<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Flux Auth</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b0b0f;color:#fff;font-family:system-ui,sans-serif}
+.card{background:#16161d;border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:28px 34px;text-align:center;max-width:360px}
+h2{margin:0 0 8px;font-size:20px}p{margin:0;color:rgba(255,255,255,.7);font-size:14px}</style></head>
+<body><div class="card"><h2 id="t">Conectando con Flux...</h2><p id="m">Esperá un segundo.</p></div>
+<script>
+const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
+const q = new URLSearchParams(location.search);
+const err = hash.get('error_description') || q.get('error_description') || hash.get('error') || q.get('error');
+const payload = {
+  access_token: hash.get('access_token') || '',
+  refresh_token: hash.get('refresh_token') || '',
+  expires_in: Number(hash.get('expires_in') || 3600),
+  error: err || ''
+};
+fetch('/auth/callback/token', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(payload)
+}).then(r => r.json()).then(d => {
+  if (d && d.ok) {
+    document.getElementById('t').textContent = 'Listo!';
+    document.getElementById('m').textContent = 'Ya podés cerrar esta pestaña y volver a Flux.';
+  } else {
+    document.getElementById('t').textContent = 'No se pudo iniciar sesión';
+    document.getElementById('m').textContent = (d && d.error) || 'Cerrá esta pestaña e intentá de nuevo.';
+  }
+}).catch(() => {
+  document.getElementById('t').textContent = 'Error de conexión';
+  document.getElementById('m').textContent = 'Volvé a Flux e intentá de nuevo.';
+});
+</script></body></html>"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    html.len(),
+                    html
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                continue;
+            }
+
+            if first_line.starts_with("POST /auth/callback/token") {
+                let body = req.split("\r\n\r\n").nth(1).unwrap_or("{}");
+                let parsed: Value = serde_json::from_str(body).unwrap_or_else(|_| json!({}));
+                let err_str = parsed.get("error").and_then(|v| v.as_str()).unwrap_or("");
+                if !err_str.is_empty() {
+                    let out = json!({ "ok": false, "error": err_str });
+                    let out_s = out.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        out_s.len(),
+                        out_s
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    return out;
+                }
+
+                let access_token = parsed
+                    .get("access_token")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let refresh_token = parsed
+                    .get("refresh_token")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let expires_in = parsed.get("expires_in").and_then(|v| v.as_u64()).unwrap_or(3600);
+
+                if access_token.is_empty() {
+                    let out = json!({ "ok": false, "error": "No se recibió el token de acceso" });
+                    let out_s = out.to_string();
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        out_s.len(),
+                        out_s
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                    return out;
+                }
+
+                let user_url = format!("{}/auth/v1/user", st.supabase_url);
+                let user_resp = self
+                    .http
+                    .get(&user_url)
+                    .header("apikey", &st.supabase_anon_key)
+                    .header("Authorization", format!("Bearer {}", access_token))
+                    .send()
+                    .await;
+
+                let user_json: Value = match user_resp {
+                    Ok(r) if r.status().is_success() => r.json().await.unwrap_or_else(|_| json!({})),
+                    _ => {
+                        let out = json!({ "ok": false, "error": "No se pudo validar el usuario en Supabase" });
+                        let out_s = out.to_string();
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            out_s.len(),
+                            out_s
+                        );
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                        return out;
+                    }
+                };
+
+                let combined = json!({
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
+                    "expires_in": expires_in,
+                    "user": user_json
+                });
+
+                let result = match self.apply_auth_response(&combined) {
+                    Ok(()) => json!({ "ok": true, "status": self.public_status() }),
+                    Err(e) => json!({ "ok": false, "error": e }),
+                };
+                let out_s = result.to_string();
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    out_s.len(),
+                    out_s
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+                return result;
+            }
+
+            let _ = sock
+                .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+        }
+    }
 }
 
 fn chrono_like_iso() -> String {

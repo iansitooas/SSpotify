@@ -1653,6 +1653,11 @@ async fn auth_logout(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn auth_oauth_login(ctx: State<'_, Arc<AppCtx>>, provider: String) -> Result<Value, String> {
+    Ok(ctx.auth.oauth_login(provider).await)
+}
+
+#[tauri::command]
 async fn auth_sync_push(
     ctx: State<'_, Arc<AppCtx>>,
     theme: Option<String>,
@@ -2003,6 +2008,7 @@ fn main() {
             auth_signup,
             auth_login,
             auth_logout,
+            auth_oauth_login,
             auth_sync_push,
             auth_sync_pull,
             mobile_get_info

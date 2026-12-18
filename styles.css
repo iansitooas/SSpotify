@@ -4798,3 +4798,62 @@ body.window-maximized .liner-shell {
   border-color: rgba(239, 68, 68, 0.55);
   color: #fca5a5;
 }
+
+.cloud-oauth-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cloud-oauth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: transform 0.1s ease, opacity 0.15s ease, background 0.15s ease;
+}
+
+.cloud-oauth-btn:hover {
+  opacity: 0.94;
+}
+
+.cloud-oauth-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.cloud-oauth-btn.google {
+  background: #ffffff;
+  color: #111114;
+  border-color: #ffffff;
+}
+
+.cloud-oauth-btn.discord {
+  background: #5865f2;
+  color: #ffffff;
+  border-color: #5865f2;
+}
+
+.cloud-oauth-sep {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.cloud-oauth-sep::before,
+.cloud-oauth-sep::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.09);
+}
