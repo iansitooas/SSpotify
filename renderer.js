@@ -311,7 +311,192 @@ document.getElementById('btnOpenProfileModal')?.addEventListener('click', () => 
     profileAvatarPlaceholder.classList.remove('hidden');
   }
   modalProfile.classList.remove('hidden');
+  refreshCloudAuthUI();
 });
+
+// ==================== CUENTA EN LA NUBE (SUPABASE) ====================
+const cloudAuthStatusBadge = document.getElementById('cloudAuthStatusBadge');
+const cloudAuthLoggedOut = document.getElementById('cloudAuthLoggedOut');
+const cloudAuthLoggedIn = document.getElementById('cloudAuthLoggedIn');
+const cloudAuthEmailInput = document.getElementById('cloudAuthEmail');
+const cloudAuthPasswordInput = document.getElementById('cloudAuthPassword');
+const cloudSupabaseUrlInput = document.getElementById('cloudSupabaseUrl');
+const cloudSupabaseKeyInput = document.getElementById('cloudSupabaseKey');
+const cloudAuthConfigDetails = document.getElementById('cloudAuthConfigDetails');
+const cloudAuthUserEmail = document.getElementById('cloudAuthUserEmail');
+
+function applyCloudAuthStatus(status) {
+  if (!cloudAuthStatusBadge) return;
+  const st = status || {};
+  const configured = Boolean(st.configured);
+  const loggedIn = Boolean(st.loggedIn);
+
+  cloudAuthStatusBadge.classList.toggle('connected', loggedIn);
+  cloudAuthStatusBadge.classList.toggle('ready', configured && !loggedIn);
+
+  if (loggedIn) {
+    cloudAuthStatusBadge.textContent = 'Conectado';
+    cloudAuthLoggedOut?.classList.add('hidden');
+    cloudAuthLoggedIn?.classList.remove('hidden');
+    if (cloudAuthUserEmail) cloudAuthUserEmail.textContent = st.email || st.userId || 'Cuenta conectada';
+  } else {
+    cloudAuthStatusBadge.textContent = configured ? 'Listo para entrar' : 'Sin configurar';
+    cloudAuthLoggedOut?.classList.remove('hidden');
+    cloudAuthLoggedIn?.classList.add('hidden');
+    if (cloudSupabaseUrlInput && st.supabaseUrl && !cloudSupabaseUrlInput.value) {
+      cloudSupabaseUrlInput.value = st.supabaseUrl;
+    }
+    if (cloudAuthConfigDetails && !configured) {
+      cloudAuthConfigDetails.open = true;
+    }
+  }
+}
+
+async function refreshCloudAuthUI() {
+  if (!window.soundVault?.authGetState) return;
+  try {
+    const st = await window.soundVault.authGetState();
+    applyCloudAuthStatus(st);
+  } catch {}
+}
+
+document.getElementById('btnCloudSaveConfig')?.addEventListener('click', async () => {
+  const url = cloudSupabaseUrlInput?.value.trim() || '';
+  const key = cloudSupabaseKeyInput?.value.trim() || '';
+  if (!url || !key) {
+    showToast('Ingresá Project URL y Anon Key de Supabase');
+    return;
+  }
+  const res = await window.soundVault.authConfigure({ supabaseUrl: url, supabaseAnonKey: key });
+  if (res?.ok) {
+    applyCloudAuthStatus(res.status);
+    if (cloudAuthConfigDetails) cloudAuthConfigDetails.open = false;
+    showToast('Servidor Supabase guardado');
+  } else {
+    showToast(res?.error || 'No se pudo guardar el servidor');
+  }
+});
+
+document.getElementById('btnCloudSignup')?.addEventListener('click', async () => {
+  const email = cloudAuthEmailInput?.value.trim() || '';
+  const password = cloudAuthPasswordInput?.value || '';
+  if (!email || password.length < 6) {
+    showToast('Ingresá un email válido y contraseña (mín. 6 caracteres)');
+    return;
+  }
+  const btn = document.getElementById('btnCloudSignup');
+  if (btn) btn.disabled = true;
+  try {
+    const username = profileUsernameInput?.value.trim() || library.profile?.username || 'Usuario';
+    const res = await window.soundVault.authSignup({ email, password, username });
+    if (res?.ok) {
+      applyCloudAuthStatus(res.status);
+      if (res.needsEmailConfirm) {
+        showToast(res.message || 'Revisá tu email para confirmar la cuenta');
+      } else {
+        if (cloudAuthPasswordInput) cloudAuthPasswordInput.value = '';
+        showToast('Cuenta creada e iniciada');
+      }
+    } else {
+      showToast(res?.error || 'No se pudo crear la cuenta');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnCloudLogin')?.addEventListener('click', async () => {
+  const email = cloudAuthEmailInput?.value.trim() || '';
+  const password = cloudAuthPasswordInput?.value || '';
+  if (!email || !password) {
+    showToast('Ingresá tu email y contraseña');
+    return;
+  }
+  const btn = document.getElementById('btnCloudLogin');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await window.soundVault.authLogin({ email, password });
+    if (res?.ok) {
+      applyCloudAuthStatus(res.status);
+      if (cloudAuthPasswordInput) cloudAuthPasswordInput.value = '';
+      showToast('Sesión iniciada en la nube');
+    } else {
+      showToast(res?.error || 'No se pudo iniciar sesión');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnCloudLogout')?.addEventListener('click', async () => {
+  const res = await window.soundVault.authLogout();
+  applyCloudAuthStatus(res?.status);
+  showToast('Sesión cerrada');
+});
+
+document.getElementById('btnCloudSyncPush')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnCloudSyncPush');
+  if (btn) btn.disabled = true;
+  try {
+    const themePayload = JSON.stringify({
+      accent: localStorage.getItem('sspotify_accent') || '#dcf4ca',
+      surface: localStorage.getItem('sspotify_surface') || 'default'
+    });
+    const recent = typeof getFluxRecentTracks === 'function' ? getFluxRecentTracks() : [];
+    const res = await window.soundVault.authSyncPush({
+      theme: themePayload,
+      recentJson: recent
+    });
+    if (res?.ok) {
+      showToast('Biblioteca subida a la nube');
+    } else {
+      showToast(res?.error || 'Error al subir a la nube');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+document.getElementById('btnCloudSyncPull')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btnCloudSyncPull');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await window.soundVault.authSyncPull();
+    if (!res?.ok) {
+      showToast(res?.error || 'Error al descargar de la nube');
+      return;
+    }
+    if (!res.found) {
+      showToast('Todavía no hay copia en la nube para esta cuenta');
+      return;
+    }
+    if (res.library) {
+      library = res.library;
+    }
+    if (typeof res.theme === 'string' && res.theme.trim()) {
+      try {
+        const parsed = JSON.parse(res.theme);
+        if (parsed?.accent) applyAccentColor(parsed.accent, true);
+        if (parsed?.surface) applySurfaceTheme(parsed.surface, true);
+      } catch {
+        if (res.theme.startsWith('#')) applyAccentColor(res.theme, true);
+      }
+    }
+    if (Array.isArray(res.recent) && typeof FLUX_RECENT_KEY === 'string') {
+      try {
+        localStorage.setItem(FLUX_RECENT_KEY, JSON.stringify(res.recent.slice(0, 24)));
+      } catch {}
+    }
+    renderProfileUI();
+    renderAll();
+    if (typeof renderHomeView === 'function') renderHomeView();
+    showToast('Biblioteca sincronizada desde la nube');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+refreshCloudAuthUI();
 
 document.getElementById('btnCloseProfileModal')?.addEventListener('click', () => {
   modalProfile.classList.add('hidden');

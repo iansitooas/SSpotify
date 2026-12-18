@@ -20,7 +20,7 @@
               <path d="M6 24.4C6 20.8 8.2 18.2 11.8 16.5L23.5 11.2V15.4C23.5 18.4 21.7 20.8 18.4 22.3L6 28V24.4Z"></path>
               <path d="M6 31.6C6 28.5 7.9 26.3 11 24.9L16.2 22.5V26.2C16.2 29.1 14.5 31.2 11.5 32.6L6 35V31.6Z"></path>
             </svg>
-            <span class="hidden" id="appVersionBadge">v2.3.6</span>
+            <span class="hidden" id="appVersionBadge">v2.4.0</span>
             <span class="hidden" id="totalTracksBadge">0</span>
           </button>
 
@@ -620,6 +620,48 @@
           <label class="modal-label">Tu nombre de usuario (visible en Jam y playlists compartidas)</label>
           <input type="text" id="profileUsernameInput" placeholder="Tu nombre o apodo..." />
           <span class="modal-sub-id">Tu ID de Flux: <strong id="profileUserIdText">SSP-0000</strong></span>
+        </div>
+      </div>
+
+      <div class="modal-divider"></div>
+
+      <div class="modal-section cloud-auth-section">
+        <div class="cloud-auth-header">
+          <h4>Cuenta en la nube (Supabase)</h4>
+          <span class="cloud-auth-badge" id="cloudAuthStatusBadge">Local</span>
+        </div>
+        <p class="modal-hint">
+          Opcional. Iniciá sesión para sincronizar playlists, favoritos, recientes y tema entre tu PC y celular. Las canciones offline siguen guardadas localmente.
+        </p>
+
+        <div id="cloudAuthLoggedOut" class="cloud-auth-panel">
+          <div class="cloud-auth-grid">
+            <input type="email" id="cloudAuthEmail" placeholder="Email" autocomplete="email" />
+            <input type="password" id="cloudAuthPassword" placeholder="Contraseña (mín. 6)" autocomplete="current-password" />
+          </div>
+          <div class="cloud-auth-actions">
+            <button type="button" class="sp-btn-green" id="btnCloudLogin">Iniciar sesión</button>
+            <button type="button" class="sp-btn-subtle" id="btnCloudSignup">Crear cuenta</button>
+          </div>
+          <details class="cloud-auth-config" id="cloudAuthConfigDetails">
+            <summary>Configurar servidor Supabase</summary>
+            <div class="cloud-auth-config-body">
+              <input type="text" id="cloudSupabaseUrl" placeholder="Project URL (https://xxx.supabase.co)" />
+              <input type="text" id="cloudSupabaseKey" placeholder="Anon Public Key" />
+              <button type="button" class="sp-btn-subtle" id="btnCloudSaveConfig">Guardar servidor</button>
+            </div>
+          </details>
+        </div>
+
+        <div id="cloudAuthLoggedIn" class="cloud-auth-panel hidden">
+          <div class="cloud-auth-user-row">
+            <span class="cloud-auth-user-email" id="cloudAuthUserEmail">—</span>
+            <button type="button" class="sp-btn-subtle cloud-btn-danger" id="btnCloudLogout">Cerrar sesión</button>
+          </div>
+          <div class="cloud-auth-actions">
+            <button type="button" class="sp-btn-green" id="btnCloudSyncPush">↑ Subir a la nube</button>
+            <button type="button" class="sp-btn-subtle" id="btnCloudSyncPull">↓ Descargar de la nube</button>
+          </div>
         </div>
       </div>
 

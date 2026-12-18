@@ -4671,3 +4671,130 @@ body.window-maximized .liner-shell {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* ==================== CUENTA EN LA NUBE (SUPABASE) ==================== */
+.cloud-auth-section {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.cloud-auth-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.cloud-auth-header h4 {
+  margin: 0;
+}
+
+.cloud-auth-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 0.02em;
+}
+
+.cloud-auth-badge.connected {
+  background: rgba(var(--sp-accent-rgb), 0.18);
+  color: var(--sp-accent);
+  border: 1px solid rgba(var(--sp-accent-rgb), 0.35);
+}
+
+.cloud-auth-badge.ready {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.cloud-auth-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.cloud-auth-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.cloud-auth-panel input[type="email"],
+.cloud-auth-panel input[type="password"],
+.cloud-auth-panel input[type="text"] {
+  width: 100%;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  padding: 9px 11px;
+  color: #ffffff;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.cloud-auth-panel input:focus {
+  border-color: rgba(var(--sp-accent-rgb), 0.65);
+}
+
+.cloud-auth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cloud-auth-config {
+  margin-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding-top: 8px;
+}
+
+.cloud-auth-config summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.64);
+  user-select: none;
+}
+
+.cloud-auth-config summary:hover {
+  color: #ffffff;
+}
+
+.cloud-auth-config-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.cloud-auth-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.cloud-auth-user-email {
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-btn-danger:hover {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fca5a5;
+}

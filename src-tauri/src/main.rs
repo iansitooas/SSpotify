@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod auth;
 mod discord;
 mod streaming;
 
+use auth::CloudAuth;
 use base64::Engine as _;
 use discord::DiscordRpc;
 use flate2::read::GzDecoder;
@@ -33,7 +35,7 @@ use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, P
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.6";
+const APP_VERSION: &str = "2.4.0";
 
 enum SmtcUpdate {
     State {
@@ -53,6 +55,7 @@ struct AppCtx {
     ffmpeg_path: PathBuf,
     proxy: Arc<ProxySharedState>,
     discord: Arc<DiscordRpc>,
+    auth: Arc<CloudAuth>,
     smtc_tx: Mutex<Option<std::sync::mpsc::Sender<SmtcUpdate>>>,
     cancel_dl: Arc<AtomicBool>,
     lib_lock: Mutex<()>,
@@ -1616,6 +1619,118 @@ async fn jam_publish(
 }
 
 #[tauri::command]
+fn auth_get_state(ctx: State<Arc<AppCtx>>) -> Value {
+    ctx.auth.public_status()
+}
+
+#[tauri::command]
+fn auth_configure(ctx: State<Arc<AppCtx>>, supabase_url: String, supabase_anon_key: String) -> Value {
+    ctx.auth.configure(supabase_url, supabase_anon_key)
+}
+
+#[tauri::command]
+async fn auth_signup(
+    ctx: State<'_, Arc<AppCtx>>,
+    email: String,
+    password: String,
+    username: String,
+) -> Result<Value, String> {
+    Ok(ctx.auth.signup(email, password, username).await)
+}
+
+#[tauri::command]
+async fn auth_login(
+    ctx: State<'_, Arc<AppCtx>>,
+    email: String,
+    password: String,
+) -> Result<Value, String> {
+    Ok(ctx.auth.login(email, password).await)
+}
+
+#[tauri::command]
+async fn auth_logout(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
+    Ok(ctx.auth.logout().await)
+}
+
+#[tauri::command]
+async fn auth_sync_push(
+    ctx: State<'_, Arc<AppCtx>>,
+    theme: Option<String>,
+    recent_json: Option<Value>,
+) -> Result<Value, String> {
+    let lib = {
+        let _g = ctx.lib_lock.lock();
+        ctx.load_library()
+    };
+    Ok(ctx
+        .auth
+        .sync_push(
+            lib,
+            theme.unwrap_or_else(|| "pistachio".to_string()),
+            recent_json.unwrap_or_else(|| json!([])),
+        )
+        .await)
+}
+
+#[tauri::command]
+async fn auth_sync_pull(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
+    let res = ctx.auth.sync_pull().await;
+    if res.get("ok").and_then(|v| v.as_bool()) == Some(true)
+        && res.get("found").and_then(|v| v.as_bool()) == Some(true)
+    {
+        if let Some(cloud_lib) = res.pointer("/data/library_json") {
+            let _g = ctx.lib_lock.lock();
+            let local_lib = ctx.load_library();
+            // Preservar rutas offline locales (filePath) por videoId o id
+            let mut local_paths: HashMap<String, (String, String)> = HashMap::new();
+            if let Some(ltrs) = local_lib.get("tracks").and_then(|v| v.as_array()) {
+                for t in ltrs {
+                    let fp = t.get("filePath").and_then(|v| v.as_str()).unwrap_or("");
+                    if !fp.is_empty() && Path::new(fp).exists() {
+                        let cov = t.get("coverPath").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        if let Some(vid) = t.get("videoId").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                            local_paths.insert(format!("v:{}", vid), (fp.to_string(), cov.clone()));
+                        }
+                        if let Some(id) = t.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                            local_paths.insert(format!("i:{}", id), (fp.to_string(), cov));
+                        }
+                    }
+                }
+            }
+            let mut merged = cloud_lib.clone();
+            if let Some(ctrs) = merged.get_mut("tracks").and_then(|v| v.as_array_mut()) {
+                for t in ctrs.iter_mut() {
+                    let vid = t.get("videoId").and_then(|v| v.as_str()).unwrap_or("");
+                    let id = t.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    let hit = if !vid.is_empty() {
+                        local_paths.get(&format!("v:{}", vid))
+                    } else {
+                        None
+                    }
+                    .or_else(|| local_paths.get(&format!("i:{}", id)));
+                    if let Some((fp, cov)) = hit {
+                        t["filePath"] = json!(fp);
+                        t["storageMode"] = json!("local");
+                        if !cov.is_empty() {
+                            t["coverPath"] = json!(cov);
+                        }
+                    }
+                }
+            }
+            ctx.save_library(&merged);
+            return Ok(json!({
+                "ok": true,
+                "found": true,
+                "library": merged,
+                "theme": res.pointer("/data/theme").cloned().unwrap_or(json!("pistachio")),
+                "recent": res.pointer("/data/recent_json").cloned().unwrap_or(json!([]))
+            }));
+        }
+    }
+    Ok(res)
+}
+
+#[tauri::command]
 fn mobile_get_info() -> Value {
     json!({ "ok": true, "port": PROXY_PORT, "url": format!("http://127.0.0.1:{}", PROXY_PORT) })
 }
@@ -1661,8 +1776,9 @@ fn main() {
         library_file: lib_file.clone(),
     });
 
+    let auth_http = proxy.http.clone();
     let ctx = Arc::new(AppCtx {
-        data_dir: app_data,
+        data_dir: app_data.clone(),
         downloads_dir: downloads,
         covers_dir: covers,
         library_file: lib_file,
@@ -1670,6 +1786,7 @@ fn main() {
         ffmpeg_path: ffmpeg,
         proxy: proxy.clone(),
         discord: Arc::new(DiscordRpc::new()),
+        auth: Arc::new(CloudAuth::new(app_data, auth_http)),
         smtc_tx: Mutex::new(None),
         cancel_dl: Arc::new(AtomicBool::new(false)),
         lib_lock: Mutex::new(()),
@@ -1881,6 +1998,13 @@ fn main() {
             updater_get_info,
             updater_check,
             updater_apply,
+            auth_get_state,
+            auth_configure,
+            auth_signup,
+            auth_login,
+            auth_logout,
+            auth_sync_push,
+            auth_sync_pull,
             mobile_get_info
         ])
         .run(tauri::generate_context!())

@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "sspotify"
-version = "2.3.6"
+version = "2.4.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

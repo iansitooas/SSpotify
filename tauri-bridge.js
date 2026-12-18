@@ -133,7 +133,31 @@
     },
     getMobileInfo: () => invoke('mobile_get_info'),
     openExternal: (url) => invoke('shell_open_external', { url }),
-    updatePresence: (data) => invoke('presence_update', { data: data || {} })
+    updatePresence: (data) => invoke('presence_update', { data: data || {} }),
+    authGetState: () => invoke('auth_get_state'),
+    authConfigure: (data) =>
+      invoke('auth_configure', {
+        supabaseUrl: String(data?.supabaseUrl || ''),
+        supabaseAnonKey: String(data?.supabaseAnonKey || '')
+      }),
+    authSignup: (data) =>
+      invoke('auth_signup', {
+        email: String(data?.email || ''),
+        password: String(data?.password || ''),
+        username: String(data?.username || '')
+      }),
+    authLogin: (data) =>
+      invoke('auth_login', {
+        email: String(data?.email || ''),
+        password: String(data?.password || '')
+      }),
+    authLogout: () => invoke('auth_logout'),
+    authSyncPush: (data) =>
+      invoke('auth_sync_push', {
+        theme: data?.theme || null,
+        recentJson: Array.isArray(data?.recentJson) ? data.recentJson : []
+      }),
+    authSyncPull: () => invoke('auth_sync_pull')
   };
 
   // Barra superior minimalista con arrastre y controles SVG nítidos estilo Windows 11 / Liner
