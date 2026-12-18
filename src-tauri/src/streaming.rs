@@ -23,7 +23,7 @@ use tower_http::cors::{Any, CorsLayer};
 use std::os::windows::process::CommandExt;
 
 pub const PROXY_PORT: u16 = 4848;
-const DEFAULT_CACHE_LIMIT_MB: u64 = 3072;
+const DEFAULT_CACHE_LIMIT_MB: u64 = 5120;
 const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const ANDROID_VR_UA: &str = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
@@ -397,6 +397,7 @@ impl ProxySharedState {
             info.user_agent,
             title,
             artist,
+            0,
         );
     }
 }
@@ -1473,6 +1474,7 @@ fn spawn_bg_cache_download(
     user_agent: String,
     title: String,
     artist: String,
+    delay_ms: u64,
 ) {
     {
         let mut active = match state.bg_downloads.lock() {
@@ -1486,8 +1488,9 @@ fn spawn_bg_cache_download(
     }
 
     tokio::spawn(async move {
-        // Esperar 600ms para darle 100% del ancho de banda inicial al reproductor en vivo
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        if delay_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+        }
         let _ = fs::create_dir_all(&state.cache_dir);
         let ext = if mime.contains("webm") { "webm" } else { "mp3" };
         let final_name = format!("{}.{}", video_id, ext);
@@ -1628,6 +1631,7 @@ async fn handle_stream_proxy(
             info.user_agent.clone(),
             q.title.unwrap_or_default(),
             q.artist.unwrap_or_default(),
+            250,
         );
     }
 

@@ -91,9 +91,11 @@
         track: track || {},
         forceRefresh: Boolean(opts?.forceRefresh)
       }),
-    prefetchTrack: (videoId) =>
+    prefetchTrack: (videoId, title, artist) =>
       invoke('track_prefetch', {
-        videoId: String(videoId || '')
+        videoId: String(videoId || ''),
+        title: String(title || ''),
+        artist: String(artist || '')
       }),
     precacheTracks: (tracks) =>
       invoke('playlist_precache', {

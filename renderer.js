@@ -921,7 +921,7 @@ function renderAll() {
   if (analyzedItems.length > 0) {
     renderAnalyzedItems();
   }
-  // Pre-cargar automáticamente en caché LRU los primeros 6 temas al abrir una playlist
+  // Pre-cargar automáticamente en caché LRU toda la playlist al abrirla
   if (
     currentFilterPlaylistId &&
     currentFilterPlaylistId !== lastPrecachedPlaylistId &&
@@ -930,7 +930,7 @@ function renderAll() {
     lastPrecachedPlaylistId = currentFilterPlaylistId;
     const vis = getVisibleTracks();
     if (vis.length) {
-      window.soundVault.precacheTracks(vis.slice(0, 6)).catch(() => {});
+      window.soundVault.precacheTracks(vis.slice(0, 150)).catch(() => {});
     }
   }
 }
@@ -2799,6 +2799,9 @@ function renderAnalyzedItems(isCollection = lastAnalyzedIsCollection) {
       searchItem: top
     });
   };
+  if (typeof attachHoverPrefetch === 'function') {
+    attachHoverPrefetch(topResultCard, top);
+  }
 
   const frag = document.createDocumentFragment();
   analyzedItems.forEach((item, idx) => {
@@ -2878,6 +2881,9 @@ function renderAnalyzedItems(isCollection = lastAnalyzedIsCollection) {
       });
     });
 
+    if (typeof attachHoverPrefetch === 'function') {
+      attachHoverPrefetch(div, item);
+    }
     frag.appendChild(div);
   });
 
@@ -3854,8 +3860,8 @@ function attachHoverPrefetch(el, track) {
     if (hoverPrefetchedVids.has(vid)) return;
     timer = setTimeout(() => {
       hoverPrefetchedVids.add(vid);
-      window.soundVault.prefetchTrack(vid).catch(() => {});
-    }, 60);
+      window.soundVault.prefetchTrack(vid, track.title || '', track.artist || '').catch(() => {});
+    }, 30);
   });
   el.addEventListener('mouseleave', () => {
     if (timer) {
@@ -3886,6 +3892,35 @@ document.getElementById('btnHomeRadiosAll')?.addEventListener('click', () => {
   downloadInput?.focus();
 });
 
+// Pre-cachear todas las playlists y biblioteca del usuario en segundo plano al abrir Flux
+function precacheAllUserPlaylists() {
+  if (!window.soundVault?.precacheTracks) return;
+  const trackMap = new Map((library.tracks || []).map((t) => [t.id, t]));
+  const ordered = [];
+  const seenIds = new Set();
+
+  for (const pl of library.playlists || []) {
+    for (const tid of pl.trackIds || []) {
+      if (seenIds.has(tid)) continue;
+      const tr = trackMap.get(tid);
+      if (tr && !tr.filePath) {
+        seenIds.add(tid);
+        ordered.push(tr);
+      }
+    }
+  }
+  for (const tr of library.tracks || []) {
+    if (ordered.length >= 200) break;
+    if (!tr.filePath && !seenIds.has(tr.id)) {
+      seenIds.add(tr.id);
+      ordered.push(tr);
+    }
+  }
+  if (ordered.length) {
+    window.soundVault.precacheTracks(ordered.slice(0, 200)).catch(() => {});
+  }
+}
+
 // Inicializar tema, biblioteca y buscador de actualizaciones al arrancar
 (async function init() {
   initSavedTheme();
@@ -3893,4 +3928,5 @@ document.getElementById('btnHomeRadiosAll')?.addEventListener('click', () => {
   renderAll();
   switchView('home');
   loadUpdaterMetadata(true);
+  setTimeout(precacheAllUserPlaylists, 1200);
 })();

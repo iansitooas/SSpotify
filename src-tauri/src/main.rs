@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.3";
+const APP_VERSION: &str = "2.3.4";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -625,19 +625,19 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
         search_yt_music_innertube(&ctx.proxy.http, trimmed, 15),
         search_yt_music_artist(&ctx.proxy.http, trimmed)
     );
-    // Pre-resolver en segundo plano los 6 primeros resultados para reproducción instantánea
-    for item in items.iter().take(6) {
+    // Pre-resolver en segundo plano los 8 primeros resultados para reproducción instantánea
+    for item in items.iter().take(8) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             ctx.proxy.prefetch_stream_url(vid.to_string());
         }
     }
-    // Pre-cachear en disco el primer resultado para 0 ms al darle Play
-    if let Some(first) = items.first() {
-        if let Some(vid) = first.get("videoId").and_then(|v| v.as_str()) {
+    // Pre-cachear en disco los 3 primeros resultados para reproducción al milisegundo al darle Play
+    for item in items.iter().take(3) {
+        if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             let p_clone = Arc::clone(&ctx.proxy);
             let v_str = vid.to_string();
-            let t_str = first.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let a_str = first.get("artist").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let t_str = item.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let a_str = item.get("artist").and_then(|v| v.as_str()).unwrap_or("").to_string();
             tokio::spawn(async move {
                 p_clone.precache_track_to_disk(v_str, t_str, a_str).await;
             });
@@ -812,10 +812,17 @@ async fn stream_resolve(
 async fn track_prefetch(
     ctx: State<'_, Arc<AppCtx>>,
     video_id: String,
+    title: Option<String>,
+    artist: Option<String>,
 ) -> Result<(), String> {
     let vid = video_id.trim().to_string();
     if !vid.is_empty() {
-        ctx.proxy.prefetch_stream_url(vid);
+        let p_clone = Arc::clone(&ctx.proxy);
+        let t_str = title.unwrap_or_default();
+        let a_str = artist.unwrap_or_default();
+        tokio::spawn(async move {
+            p_clone.precache_track_to_disk(vid, t_str, a_str).await;
+        });
     }
     Ok(())
 }
@@ -826,7 +833,7 @@ async fn playlist_precache(
     tracks: Vec<Value>,
 ) -> Result<Value, String> {
     let ctx_arc = Arc::clone(&*ctx);
-    let list: Vec<Value> = tracks.into_iter().take(12).collect();
+    let list: Vec<Value> = tracks.into_iter().take(250).collect();
     tauri::async_runtime::spawn(async move {
         for tr in list {
             // Saltar si ya tiene archivo offline local
@@ -889,7 +896,7 @@ async fn playlist_precache(
             if !vid.is_empty() {
                 ctx_arc.proxy.precache_track_to_disk(vid, title, artist).await;
                 // Pausa corta para no competir con la reproducción activa ni saturar red
-                tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             }
         }
     });
