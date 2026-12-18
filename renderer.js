@@ -137,7 +137,10 @@ function applyAccentColor(hexColor, save = true) {
     btn.classList.toggle('active', btn.getAttribute('data-accent')?.toLowerCase() === hexColor.toLowerCase());
   });
   if (customAccentInput) customAccentInput.value = hexColor;
-  if (save) localStorage.setItem('sspotify_accent', hexColor);
+  if (save) {
+    localStorage.setItem('sspotify_accent', hexColor);
+    if (typeof scheduleCloudAutoPush === 'function') scheduleCloudAutoPush();
+  }
 }
 
 function applySurfaceTheme(surfaceMode, save = true) {
@@ -162,7 +165,10 @@ function applySurfaceTheme(surfaceMode, save = true) {
     symbolColor: '#a8a8b3'
   });
 
-  if (save) localStorage.setItem('sspotify_surface', surfaceMode);
+  if (save) {
+    localStorage.setItem('sspotify_surface', surfaceMode);
+    if (typeof scheduleCloudAutoPush === 'function') scheduleCloudAutoPush();
+  }
 }
 
 function initSavedTheme() {
@@ -325,17 +331,148 @@ const cloudSupabaseKeyInput = document.getElementById('cloudSupabaseKey');
 const cloudAuthConfigDetails = document.getElementById('cloudAuthConfigDetails');
 const cloudAuthUserEmail = document.getElementById('cloudAuthUserEmail');
 
+let cloudLoggedIn = false;
+let cloudAutoPushTimer = null;
+let cloudSyncInFlight = false;
+let isApplyingCloudPull = false;
+let hasDoneInitialCloudPull = false;
+
+function setCloudBadgeText(text, connected = true) {
+  if (!cloudAuthStatusBadge) return;
+  cloudAuthStatusBadge.textContent = text;
+  cloudAuthStatusBadge.classList.toggle('connected', connected);
+}
+
+function buildCloudThemePayload() {
+  return JSON.stringify({
+    accent: localStorage.getItem('sspotify_accent') || '#dcf4ca',
+    surface: localStorage.getItem('sspotify_surface') || 'default'
+  });
+}
+
+async function performCloudPush({ silent = false } = {}) {
+  if (!cloudLoggedIn || !window.soundVault?.authSyncPush || cloudSyncInFlight || isApplyingCloudPull) {
+    return { ok: false, skipped: true };
+  }
+  cloudSyncInFlight = true;
+  if (cloudLoggedIn) setCloudBadgeText('Sincronizando...', true);
+  try {
+    const recent = typeof getFluxRecentTracks === 'function' ? getFluxRecentTracks() : [];
+    const res = await window.soundVault.authSyncPush({
+      theme: buildCloudThemePayload(),
+      recentJson: recent
+    });
+    if (res?.ok) {
+      if (cloudLoggedIn) setCloudBadgeText('Sincronizado', true);
+      if (!silent) showToast('Biblioteca subida a la nube');
+    } else {
+      if (cloudLoggedIn) setCloudBadgeText('Conectado', true);
+      if (!silent) showToast(res?.error || 'Error al subir a la nube');
+    }
+    return res;
+  } finally {
+    cloudSyncInFlight = false;
+  }
+}
+
+function scheduleCloudAutoPush() {
+  if (!cloudLoggedIn || isApplyingCloudPull || !window.soundVault?.authSyncPush) return;
+  clearTimeout(cloudAutoPushTimer);
+  cloudAutoPushTimer = setTimeout(() => {
+    performCloudPush({ silent: true });
+  }, 3000);
+}
+
+async function performCloudPull({ silent = false, pushIfEmpty = false } = {}) {
+  if (!cloudLoggedIn || !window.soundVault?.authSyncPull) return { ok: false, skipped: true };
+  cloudSyncInFlight = true;
+  isApplyingCloudPull = true;
+  setCloudBadgeText('Sincronizando...', true);
+  try {
+    const res = await window.soundVault.authSyncPull();
+    if (!res?.ok) {
+      setCloudBadgeText('Conectado', true);
+      if (!silent) showToast(res?.error || 'Error al descargar de la nube');
+      return res;
+    }
+    if (!res.found) {
+      setCloudBadgeText('Conectado', true);
+      if (pushIfEmpty) {
+        isApplyingCloudPull = false;
+        cloudSyncInFlight = false;
+        return await performCloudPush({ silent: true });
+      }
+      if (!silent) showToast('Todavía no hay copia en la nube para esta cuenta');
+      return res;
+    }
+    if (res.library) {
+      library = res.library;
+    }
+    if (typeof res.theme === 'string' && res.theme.trim()) {
+      try {
+        const parsed = JSON.parse(res.theme);
+        if (parsed?.accent) applyAccentColor(parsed.accent, true);
+        if (parsed?.surface) applySurfaceTheme(parsed.surface, true);
+      } catch {
+        if (res.theme.startsWith('#')) applyAccentColor(res.theme, true);
+      }
+    }
+    if (Array.isArray(res.recent) && typeof FLUX_RECENT_KEY === 'string') {
+      try {
+        localStorage.setItem(FLUX_RECENT_KEY, JSON.stringify(res.recent.slice(0, 24)));
+      } catch {}
+    }
+    renderProfileUI();
+    renderAll();
+    if (typeof renderHomeView === 'function') renderHomeView();
+    setCloudBadgeText('Sincronizado', true);
+    if (!silent) showToast('Biblioteca sincronizada desde la nube');
+    return res;
+  } finally {
+    isApplyingCloudPull = false;
+    cloudSyncInFlight = false;
+  }
+}
+
+function installCloudAutoSyncHooks() {
+  if (!window.soundVault || window.soundVault.__cloudAutoSyncInstalled) return;
+  window.soundVault.__cloudAutoSyncInstalled = true;
+  const mutatingMethods = [
+    'createPlaylist',
+    'setPlaylistCover',
+    'deletePlaylist',
+    'toggleTrackInPlaylist',
+    'addStreamTrackToPlaylist',
+    'deleteTrack',
+    'reorderPlaylistTracks',
+    'reorderLibraryTracks',
+    'updateProfile'
+  ];
+  for (const name of mutatingMethods) {
+    const orig = window.soundVault[name];
+    if (typeof orig !== 'function') continue;
+    window.soundVault[name] = async (...args) => {
+      const result = await orig.apply(window.soundVault, args);
+      scheduleCloudAutoPush();
+      return result;
+    };
+  }
+}
+
+installCloudAutoSyncHooks();
+
 function applyCloudAuthStatus(status) {
   if (!cloudAuthStatusBadge) return;
   const st = status || {};
   const configured = Boolean(st.configured);
   const loggedIn = Boolean(st.loggedIn);
+  cloudLoggedIn = loggedIn;
 
   cloudAuthStatusBadge.classList.toggle('connected', loggedIn);
   cloudAuthStatusBadge.classList.toggle('ready', configured && !loggedIn);
 
   if (loggedIn) {
-    cloudAuthStatusBadge.textContent = 'Conectado';
+    cloudAuthStatusBadge.textContent = 'Sincronizado';
     cloudAuthLoggedOut?.classList.add('hidden');
     cloudAuthLoggedIn?.classList.remove('hidden');
     if (cloudAuthUserEmail) cloudAuthUserEmail.textContent = st.email || st.userId || 'Cuenta conectada';
@@ -352,11 +489,15 @@ function applyCloudAuthStatus(status) {
   }
 }
 
-async function refreshCloudAuthUI() {
+async function refreshCloudAuthUI({ autoPull = false } = {}) {
   if (!window.soundVault?.authGetState) return;
   try {
     const st = await window.soundVault.authGetState();
     applyCloudAuthStatus(st);
+    if (autoPull && st?.loggedIn && !hasDoneInitialCloudPull) {
+      hasDoneInitialCloudPull = true;
+      await performCloudPull({ silent: true, pushIfEmpty: true });
+    }
   } catch {}
 }
 
@@ -396,6 +537,7 @@ document.getElementById('btnCloudSignup')?.addEventListener('click', async () =>
       } else {
         if (cloudAuthPasswordInput) cloudAuthPasswordInput.value = '';
         showToast('Cuenta creada e iniciada');
+        await performCloudPull({ silent: true, pushIfEmpty: true });
       }
     } else {
       showToast(res?.error || 'No se pudo crear la cuenta');
@@ -420,6 +562,7 @@ document.getElementById('btnCloudLogin')?.addEventListener('click', async () => 
       applyCloudAuthStatus(res.status);
       if (cloudAuthPasswordInput) cloudAuthPasswordInput.value = '';
       showToast('Sesión iniciada en la nube');
+      await performCloudPull({ silent: true, pushIfEmpty: true });
     } else {
       showToast(res?.error || 'No se pudo iniciar sesión');
     }
@@ -443,6 +586,7 @@ async function handleCloudOAuth(provider, btnId) {
     if (res?.ok) {
       applyCloudAuthStatus(res.status);
       showToast(`Sesión iniciada con ${provider === 'google' ? 'Google' : 'Discord'}`);
+      await performCloudPull({ silent: true, pushIfEmpty: true });
     } else {
       showToast(res?.error || 'No se pudo iniciar sesión');
     }
@@ -458,20 +602,7 @@ document.getElementById('btnCloudSyncPush')?.addEventListener('click', async () 
   const btn = document.getElementById('btnCloudSyncPush');
   if (btn) btn.disabled = true;
   try {
-    const themePayload = JSON.stringify({
-      accent: localStorage.getItem('sspotify_accent') || '#dcf4ca',
-      surface: localStorage.getItem('sspotify_surface') || 'default'
-    });
-    const recent = typeof getFluxRecentTracks === 'function' ? getFluxRecentTracks() : [];
-    const res = await window.soundVault.authSyncPush({
-      theme: themePayload,
-      recentJson: recent
-    });
-    if (res?.ok) {
-      showToast('Biblioteca subida a la nube');
-    } else {
-      showToast(res?.error || 'Error al subir a la nube');
-    }
+    await performCloudPush({ silent: false });
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -481,42 +612,13 @@ document.getElementById('btnCloudSyncPull')?.addEventListener('click', async () 
   const btn = document.getElementById('btnCloudSyncPull');
   if (btn) btn.disabled = true;
   try {
-    const res = await window.soundVault.authSyncPull();
-    if (!res?.ok) {
-      showToast(res?.error || 'Error al descargar de la nube');
-      return;
-    }
-    if (!res.found) {
-      showToast('Todavía no hay copia en la nube para esta cuenta');
-      return;
-    }
-    if (res.library) {
-      library = res.library;
-    }
-    if (typeof res.theme === 'string' && res.theme.trim()) {
-      try {
-        const parsed = JSON.parse(res.theme);
-        if (parsed?.accent) applyAccentColor(parsed.accent, true);
-        if (parsed?.surface) applySurfaceTheme(parsed.surface, true);
-      } catch {
-        if (res.theme.startsWith('#')) applyAccentColor(res.theme, true);
-      }
-    }
-    if (Array.isArray(res.recent) && typeof FLUX_RECENT_KEY === 'string') {
-      try {
-        localStorage.setItem(FLUX_RECENT_KEY, JSON.stringify(res.recent.slice(0, 24)));
-      } catch {}
-    }
-    renderProfileUI();
-    renderAll();
-    if (typeof renderHomeView === 'function') renderHomeView();
-    showToast('Biblioteca sincronizada desde la nube');
+    await performCloudPull({ silent: false, pushIfEmpty: false });
   } finally {
     if (btn) btn.disabled = false;
   }
 });
 
-refreshCloudAuthUI();
+refreshCloudAuthUI({ autoPull: true });
 
 document.getElementById('btnCloseProfileModal')?.addEventListener('click', () => {
   modalProfile.classList.add('hidden');
