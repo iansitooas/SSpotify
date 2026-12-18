@@ -411,12 +411,44 @@ impl CloudAuth {
                 Err(_) => return json!({ "ok": false, "error": "Tiempo de espera agotado al iniciar sesión" }),
             };
 
-            let mut buf = vec![0u8; 8192];
-            let n = match tokio::time::timeout(std::time::Duration::from_secs(5), sock.read(&mut buf)).await {
-                Ok(Ok(n)) if n > 0 => n,
-                _ => continue,
-            };
-            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let mut raw = Vec::new();
+            let mut tmp = [0u8; 4096];
+            let mut expected_total: Option<usize> = None;
+            loop {
+                let n = match tokio::time::timeout(std::time::Duration::from_secs(5), sock.read(&mut tmp)).await {
+                    Ok(Ok(n)) if n > 0 => n,
+                    _ => break,
+                };
+                raw.extend_from_slice(&tmp[..n]);
+                if expected_total.is_none() {
+                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                        let hdr_end = pos + 4;
+                        let hdr_str = String::from_utf8_lossy(&raw[..pos]);
+                        let content_len = hdr_str
+                            .lines()
+                            .find_map(|line| {
+                                let lower = line.to_ascii_lowercase();
+                                lower
+                                    .strip_prefix("content-length:")
+                                    .and_then(|v| v.trim().parse::<usize>().ok())
+                            })
+                            .unwrap_or(0);
+                        expected_total = Some(hdr_end + content_len);
+                    }
+                }
+                if let Some(total) = expected_total {
+                    if raw.len() >= total {
+                        break;
+                    }
+                }
+                if raw.len() > 65536 {
+                    break;
+                }
+            }
+            if raw.is_empty() {
+                continue;
+            }
+            let req = String::from_utf8_lossy(&raw).to_string();
             let first_line = req.lines().next().unwrap_or("");
 
             if first_line.starts_with("GET /auth/callback") {
@@ -430,9 +462,10 @@ const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
 const q = new URLSearchParams(location.search);
 const err = hash.get('error_description') || q.get('error_description') || hash.get('error') || q.get('error');
 const payload = {
-  access_token: hash.get('access_token') || '',
-  refresh_token: hash.get('refresh_token') || '',
-  expires_in: Number(hash.get('expires_in') || 3600),
+  access_token: hash.get('access_token') || q.get('access_token') || '',
+  refresh_token: hash.get('refresh_token') || q.get('refresh_token') || '',
+  expires_in: Number(hash.get('expires_in') || q.get('expires_in') || 3600),
+  code: q.get('code') || '',
   error: err || ''
 };
 fetch('/auth/callback/token', {
@@ -489,8 +522,14 @@ fetch('/auth/callback/token', {
                     .to_string();
                 let expires_in = parsed.get("expires_in").and_then(|v| v.as_u64()).unwrap_or(3600);
 
+                let code = parsed.get("code").and_then(|v| v.as_str()).unwrap_or("");
                 if access_token.is_empty() {
-                    let out = json!({ "ok": false, "error": "No se recibió el token de acceso" });
+                    let msg = if !code.is_empty() {
+                        "Supabase devolvió un código PKCE (?code=...). Verificá en Supabase -> Authentication -> URL Configuration que esté http://127.0.0.1:4851/auth/callback y usá flujo implícito.".to_string()
+                    } else {
+                        "No se recibió el token de acceso. Verificá que http://127.0.0.1:4851/auth/callback esté en Redirect URLs de Supabase.".to_string()
+                    };
+                    let out = json!({ "ok": false, "error": msg });
                     let out_s = out.to_string();
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
