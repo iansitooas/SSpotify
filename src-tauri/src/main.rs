@@ -30,7 +30,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutSt
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-const APP_VERSION: &str = "2.3.4";
+const APP_VERSION: &str = "2.3.5";
 
 struct AppCtx {
     data_dir: PathBuf,
@@ -625,13 +625,17 @@ async fn source_analyze(ctx: State<'_, Arc<AppCtx>>, query: String) -> Result<Va
         search_yt_music_innertube(&ctx.proxy.http, trimmed, 15),
         search_yt_music_artist(&ctx.proxy.http, trimmed)
     );
-    // Pre-resolver en segundo plano los 8 primeros resultados para reproducción instantánea
-    for item in items.iter().take(8) {
+    // Pre-resolver en segundo plano todos los resultados (15) + Head-Chunk 256KB (6 primeros) + caché completa (3 primeros)
+    for item in items.iter().take(15) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             ctx.proxy.prefetch_stream_url(vid.to_string());
         }
     }
-    // Pre-cachear en disco los 3 primeros resultados para reproducción al milisegundo al darle Play
+    for item in items.iter().take(6) {
+        if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
+            ctx.proxy.prefetch_head_chunk(vid.to_string());
+        }
+    }
     for item in items.iter().take(3) {
         if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
             let p_clone = Arc::clone(&ctx.proxy);
@@ -809,6 +813,27 @@ async fn stream_resolve(
 }
 
 #[tauri::command]
+async fn search_prefetch(
+    ctx: State<'_, Arc<AppCtx>>,
+    query: String,
+) -> Result<(), String> {
+    let q = query.trim().to_string();
+    if q.len() < 4 || q.starts_with("http") {
+        return Ok(());
+    }
+    let p_clone = Arc::clone(&ctx.proxy);
+    tokio::spawn(async move {
+        let items = search_yt_music_innertube(&p_clone.http, &q, 5).await;
+        for item in items.iter().take(3) {
+            if let Some(vid) = item.get("videoId").and_then(|v| v.as_str()) {
+                p_clone.prefetch_head_chunk(vid.to_string());
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
 async fn track_prefetch(
     ctx: State<'_, Arc<AppCtx>>,
     video_id: String,
@@ -817,6 +842,7 @@ async fn track_prefetch(
 ) -> Result<(), String> {
     let vid = video_id.trim().to_string();
     if !vid.is_empty() {
+        ctx.proxy.prefetch_head_chunk(vid.clone());
         let p_clone = Arc::clone(&ctx.proxy);
         let t_str = title.unwrap_or_default();
         let a_str = artist.unwrap_or_default();
@@ -1082,6 +1108,7 @@ async fn download_start(
                     "addedAt": now_ms()
                 });
                 let fp_str = final_mp3.to_string_lossy().to_string();
+                let mut effective_track_id = track_id.clone();
                 if let Some(tracks) = lib.get_mut("tracks").and_then(|t| t.as_array_mut()) {
                     if let Some(pos) = tracks.iter().position(|t| {
                         let same_vid = !vid.is_empty()
@@ -1096,7 +1123,14 @@ async fn download_start(
                             .unwrap_or(false);
                         same_vid || same_fp
                     }) {
-                        tracks[pos] = rec;
+                        if let Some(old_id) = tracks[pos].get("id").and_then(|v| v.as_str()) {
+                            if !old_id.is_empty() {
+                                effective_track_id = old_id.to_string();
+                            }
+                        }
+                        let mut updated_rec = rec;
+                        updated_rec["id"] = json!(effective_track_id);
+                        tracks[pos] = updated_rec;
                     } else {
                         tracks.insert(0, rec);
                     }
@@ -1114,8 +1148,8 @@ async fn download_start(
                                 found = true;
                                 if let Some(ids) = pl.get_mut("trackIds").and_then(|v| v.as_array_mut())
                                 {
-                                    if !ids.iter().any(|x| x.as_str() == Some(track_id.as_str())) {
-                                        ids.push(json!(track_id));
+                                    if !ids.iter().any(|x| x.as_str() == Some(effective_track_id.as_str())) {
+                                        ids.push(json!(effective_track_id));
                                     }
                                 }
                             }
@@ -1591,6 +1625,7 @@ fn main() {
         covers_dir: covers.clone(),
         ytdlp_path: ytdlp.clone(),
         url_cache: Mutex::new(persisted_urls),
+        head_cache: Mutex::new(HashMap::new()),
         inflight_resolve: Mutex::new(HashMap::new()),
         bg_downloads: Mutex::new(HashSet::new()),
         now_playing: Mutex::new(NowPlayingState {
@@ -1731,6 +1766,7 @@ fn main() {
             artist_get_photo,
             artist_get_tracks,
             stream_resolve,
+            search_prefetch,
             track_prefetch,
             playlist_precache,
             download_start,

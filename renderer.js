@@ -1188,7 +1188,13 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     resetPcLyricsViewForTrack(track);
   }
 
-  const needsStream = !track.filePath;
+  const offlineMatch = track.filePath ? track : findMatchingLocalTrack(track);
+  const effectiveFilePath = offlineMatch?.filePath || '';
+  if (effectiveFilePath && !track.filePath) {
+    track.filePath = effectiveFilePath;
+    if (offlineMatch.coverPath && !track.coverPath) track.coverPath = offlineMatch.coverPath;
+  }
+  const needsStream = !effectiveFilePath;
 
   if (needsStream) {
     const directVid = window.__IS_TAURI__ ? extractItemVideoId(track) : '';
@@ -1218,10 +1224,11 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
       npArtist.textContent = `${track.artist}${res.cached ? ' • ⚡ Caché' : ''}`;
     }
   } else {
-    const localSrc = toFileUrl(track.filePath);
+    const localSrc = toFileUrl(effectiveFilePath);
     if (localSrc.startsWith('http')) audio.crossOrigin = 'anonymous';
     else audio.removeAttribute('crossorigin');
     audio.src = localSrc;
+    npArtist.textContent = `${track.artist} • Offline`;
   }
 
   resetAutoLevelForTrack(track.id || `${track.artist}-${track.title}`);
@@ -1388,6 +1395,27 @@ audio.addEventListener('loadedmetadata', () => {
 audio.addEventListener('error', async () => {
   if (!audio.src || audio.src === window.location.href) return;
   const track = playbackQueue[currentQueueIndex];
+  // Si falló el archivo offline (borrado o corrupto), caer automáticamente a streaming
+  if (track && track.filePath && pcStreamRecoveryCount < 1) {
+    pcStreamRecoveryCount++;
+    track.filePath = '';
+    const tokenAtErr = playRequestToken;
+    try {
+      const directVid = window.__IS_TAURI__ ? extractItemVideoId(track) : '';
+      const streamTarget = directVid
+        ? `http://127.0.0.1:4848/stream-proxy/${encodeURIComponent(directVid)}?title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}`
+        : (await window.soundVault.resolveStreamUrl(track))?.streamUrl;
+      if (tokenAtErr !== playRequestToken) return;
+      if (streamTarget) {
+        audio.crossOrigin = 'anonymous';
+        audio.src = streamTarget;
+        npArtist.textContent = track.artist;
+        audio.playbackRate = parseFloat(playbackSpeedSelect.value || '1');
+        audio.play().catch(() => {});
+        return;
+      }
+    } catch {}
+  }
   const isRemoteStream = track && !track.filePath;
   if (isRemoteStream && pcStreamRecoveryCount < 1) {
     pcStreamRecoveryCount++;
@@ -2501,9 +2529,16 @@ setInterval(() => {
 }, 120000);
 
 // ==================== BUSCADOR Y DESCARGADOR ESTILO SPOTIFY ====================
+let searchPrefetchTimer = null;
 downloadInput.addEventListener('input', () => {
   const val = downloadInput.value.trim();
   btnClearOmniSearch.classList.toggle('hidden', !val);
+  if (searchPrefetchTimer) clearTimeout(searchPrefetchTimer);
+  if (val.length >= 4 && !/^https?:\/\//i.test(val) && window.soundVault?.prefetchSearch) {
+    searchPrefetchTimer = setTimeout(() => {
+      window.soundVault.prefetchSearch(val).catch(() => {});
+    }, 320);
+  }
 });
 
 btnClearOmniSearch.addEventListener('click', () => {

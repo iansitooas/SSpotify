@@ -65,12 +65,15 @@ pub struct NowPlayingState {
     pub progress_percent: f64,
 }
 
+pub type HeadChunkEntry = (Vec<u8>, String, u64);
+
 pub struct ProxySharedState {
     pub http: reqwest::Client,
     pub cache_dir: PathBuf,
     pub covers_dir: PathBuf,
     pub ytdlp_path: PathBuf,
     pub url_cache: Mutex<HashMap<String, MemStreamUrl>>,
+    pub head_cache: Mutex<HashMap<String, HeadChunkEntry>>,
     pub inflight_resolve: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
     pub bg_downloads: Mutex<HashSet<String>>,
     pub now_playing: Mutex<NowPlayingState>,
@@ -373,6 +376,69 @@ impl ProxySharedState {
         let state = Arc::clone(self);
         tokio::spawn(async move {
             let _ = state.resolve_fresh_stream_url(&video_id, false).await;
+        });
+    }
+
+    pub fn prefetch_head_chunk(self: &Arc<Self>, video_id: String) {
+        if video_id.is_empty() || self.get_cached_file(&video_id).is_some() {
+            return;
+        }
+        if let Ok(hc) = self.head_cache.lock() {
+            if hc.contains_key(&video_id) {
+                return;
+            }
+        }
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            let Some(info) = state.resolve_fresh_stream_url(&video_id, false).await else {
+                return;
+            };
+            let Ok(resp) = state
+                .http
+                .get(&info.url)
+                .header("User-Agent", &info.user_agent)
+                .header(header::RANGE, "bytes=0-262143")
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await
+            else {
+                return;
+            };
+            if !(resp.status().is_success() || resp.status().as_u16() == 206) {
+                return;
+            }
+            let total_size = resp
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split('/').nth(1))
+                .and_then(|n| n.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            let mime = resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or(&info.mime_type)
+                .to_string();
+            let Ok(bytes) = resp.bytes().await else {
+                return;
+            };
+            if bytes.len() < 16_384 {
+                return;
+            }
+            let real_total = if total_size >= bytes.len() as u64 {
+                total_size
+            } else {
+                bytes.len() as u64
+            };
+            if let Ok(mut hc) = state.head_cache.lock() {
+                if hc.len() >= 40 {
+                    if let Some(k) = hc.keys().next().cloned() {
+                        hc.remove(&k);
+                    }
+                }
+                hc.insert(video_id, (bytes.to_vec(), mime, real_total));
+            }
         });
     }
 
@@ -1578,15 +1644,53 @@ async fn handle_stream_proxy(
         }
     }
 
-    let mut info = match state.resolve_fresh_stream_url(&vid, force_refresh).await {
-        Some(i) => i,
-        None => return (StatusCode::BAD_GATEWAY, "Stream unavailable").into_response(),
-    };
-
     let incoming_range = headers
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.trim().to_string());
+
+    // 1b. Si tenemos los primeros 256 KB en RAM (head_cache) y piden inicio (bytes=0-), responder en 0.1 ms
+    if !force_refresh && incoming_range.as_deref() == Some("bytes=0-") {
+        let head_hit = state
+            .head_cache
+            .lock()
+            .ok()
+            .and_then(|hc| hc.get(&vid).cloned());
+        if let Some((bytes, mime, total_size)) = head_hit {
+            if !bytes.is_empty() && total_size >= bytes.len() as u64 {
+                if let Some(info) = state.resolve_fresh_stream_url(&vid, false).await {
+                    spawn_bg_cache_download(
+                        state.clone(),
+                        vid.clone(),
+                        info.url,
+                        info.mime_type,
+                        info.user_agent,
+                        q.title.unwrap_or_default(),
+                        q.artist.unwrap_or_default(),
+                        80,
+                    );
+                }
+                let end = bytes.len() - 1;
+                return Response::builder()
+                    .status(StatusCode::PARTIAL_CONTENT)
+                    .header(header::CONTENT_TYPE, mime)
+                    .header(header::ACCEPT_RANGES, "bytes")
+                    .header(header::CONTENT_LENGTH, bytes.len().to_string())
+                    .header(
+                        header::CONTENT_RANGE,
+                        format!("bytes 0-{}/{}", end, total_size),
+                    )
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(Body::from(bytes))
+                    .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response());
+            }
+        }
+    }
+
+    let mut info = match state.resolve_fresh_stream_url(&vid, force_refresh).await {
+        Some(i) => i,
+        None => return (StatusCode::BAD_GATEWAY, "Stream unavailable").into_response(),
+    };
     // Pedir burst inicial de 512 KB cuando WebView2 solicita bytes=0- para evitar throttling de googlevideo.com
     let effective_range: Option<String> = match incoming_range.as_deref() {
         Some("bytes=0-") => Some("bytes=0-524287".to_string()),
