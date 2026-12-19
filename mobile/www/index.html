@@ -2210,7 +2210,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.4.6</span>
+        <span id="otaHeaderVersion">v2.4.7</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -4880,7 +4880,7 @@
     }
 
     // ==================== OVER-THE-AIR (OTA) AUTO-UPDATER ====================
-    const CURRENT_CLIENT_VERSION = '2.4.6';
+    const CURRENT_CLIENT_VERSION = '2.4.7';
 
     // ==================== FLUX JAM EN VIVO (COMPATIBLE PC <-> CELULAR) ====================
     let activeMobileJamRoom = '';
@@ -5584,7 +5584,7 @@
         mobileCloudSyncBusy = true;
         try {
           const fresh = await ensureMobileSupaToken();
-          const pls = JSON.parse(localStorage.getItem('sspotify_playlists') || '[]');
+          const pls = JSON.parse(localStorage.getItem('sspotify_mobile_playlists') || '[]');
           const trks = typeof getAllTracks === 'function' ? await getAllTracks() : [];
           const cleanTracks = (trks || []).map(t => Object.assign({}, t, { filePath: '', storageMode: 'stream' }));
           const r = await fetch(SUPA_URL + '/rest/v1/user_libraries?on_conflict=user_id', {
@@ -5649,8 +5649,9 @@
           }
           const cloudLib = rows[0].library_json;
           if (Array.isArray(cloudLib.playlists)) {
-            localStorage.setItem('sspotify_playlists', JSON.stringify(cloudLib.playlists));
+            localStorage.setItem('sspotify_mobile_playlists', JSON.stringify(cloudLib.playlists));
             if (typeof playlists !== 'undefined') playlists = cloudLib.playlists;
+            if (typeof renderPlaylistChips === 'function') renderPlaylistChips();
             if (typeof initPlaylistsUI === 'function') initPlaylistsUI();
           }
           if (Array.isArray(cloudLib.tracks) && typeof saveTrackRecord === 'function') {
@@ -5673,7 +5674,7 @@
         const origSetItem = localStorage.setItem.bind(localStorage);
         localStorage.setItem = function(k, v) {
           origSetItem(k, v);
-          if (k === 'sspotify_playlists') scheduleMobileCloudAutoPush();
+          if (k === 'sspotify_mobile_playlists') scheduleMobileCloudAutoPush();
         };
       }
 
