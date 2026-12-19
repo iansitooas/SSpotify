@@ -4914,3 +4914,43 @@ body.window-maximized .liner-shell {
   border-color: rgba(255, 255, 255, 0.14) !important;
   transform: translateY(-2px);
 }
+
+/* ==================== ICONOS & SIDEBAR LINER FIX ==================== */
+.liner-lib-tile.active {
+  outline: none !important;
+  box-shadow: 0 0 0 2px rgba(var(--sp-accent-rgb), 0.72) !important;
+  border-color: transparent !important;
+}
+
+.liner-lib-tile .sp-lib-cover {
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: none !important;
+}
+
+.liner-lib-tile .sp-lib-cover span,
+.sp-np-cover span {
+  font-family: "Segoe UI", system-ui, sans-serif !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  opacity: 0.6;
+}
+
+.sp-player-bar .sp-player-center {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+}
+
+.sp-player-bar .sp-ctrl-buttons {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 14px !important;
+}
+
+.sp-player-bar .sp-progress-row {
+  width: 100% !important;
+  max-width: 560px !important;
+}

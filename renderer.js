@@ -1041,7 +1041,7 @@ function renderTracksTable() {
 
     const coverHtml = track.coverPath
       ? `<img src="${toFileUrl(track.coverPath)}" loading="lazy" decoding="async" alt="" />`
-      : `<span>♫</span>`;
+      : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.55;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`;
 
     const playlistOptions = (library.playlists || [])
       .map((p) => {
@@ -1483,7 +1483,7 @@ async function playCurrentQueueItem(fromRemoteJam = false) {
     : track.thumbnailUrl || track.thumbnail || '';
   npCover.innerHTML = coverSrc
     ? `<img src="${coverSrc}" decoding="async" alt="" />`
-    : `<span>♫</span>`;
+    : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.55;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`;
 
   updatePlayingRowHighlight();
   updateFavButtonState();
@@ -2244,7 +2244,7 @@ function resetPcLyricsViewForTrack(track) {
   if (!track) return;
   const coverSrc = track.coverPath ? toFileUrl(track.coverPath) : track.thumbnailUrl || '';
   if (coverBox) {
-    coverBox.innerHTML = coverSrc ? `<img src="${coverSrc}" alt="" />` : '<span>♫</span>';
+    coverBox.innerHTML = coverSrc ? `<img src="${coverSrc}" alt="" />` : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.55;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
   }
   if (titleEl) titleEl.textContent = track.title || 'Sin título';
   if (artistEl) artistEl.textContent = track.artist || '';
@@ -3726,7 +3726,7 @@ async function deleteLocalTrackFlow(track) {
       } catch {}
       npTitle.textContent = 'Selecciona una canción';
       npArtist.textContent = 'SSpotify';
-      npCover.innerHTML = '<span>♫</span>';
+      npCover.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.55;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>';
     }
   }
 
@@ -3943,7 +3943,7 @@ function buildCoverHtml(covers, isQuick) {
   if (covers.length >= 1) {
     return `<img src="${covers[0]}" loading="lazy" decoding="async" alt="" />`;
   }
-  return `<span>♫</span>`;
+  return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.55;"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>`;
 }
 
 function openPlaylistFromHome(playlistId, autoPlay = false) {
