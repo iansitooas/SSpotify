@@ -204,7 +204,7 @@ impl ProxySharedState {
             .http
             .post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
             .header("User-Agent", ANDROID_VR_UA)
-            .timeout(std::time::Duration::from_secs(4))
+            .timeout(std::time::Duration::from_secs(3))
             .json(&body)
             .send()
             .await
@@ -325,7 +325,7 @@ impl ProxySharedState {
 
         if !is_leader {
             if let Some(n) = waiter {
-                let _ = tokio::time::timeout(std::time::Duration::from_secs(6), n.notified()).await;
+                let _ = tokio::time::timeout(std::time::Duration::from_secs(4), n.notified()).await;
             }
             if let Ok(cache) = self.url_cache.lock() {
                 if let Some(m) = cache.get(video_id) {
@@ -1563,58 +1563,145 @@ fn spawn_bg_cache_download(
         let part_path = state.cache_dir.join(format!("{}.part", video_id));
         let final_path = state.cache_dir.join(&final_name);
 
-        let res = state
+        // Descarga paralela por chunks (4 x 1 MB) para evitar el throttling de googlevideo.com
+        let mut written: u64 = 0;
+        let mut ok = false;
+
+        let total_len: Option<u64> = match state
             .http
             .get(&stream_url)
             .header("User-Agent", &user_agent)
+            .header(header::RANGE, "bytes=0-0")
+            .timeout(std::time::Duration::from_secs(4))
             .send()
-            .await;
+            .await
+        {
+            Ok(probe) if probe.status().as_u16() == 206 => probe
+                .headers()
+                .get(header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.split('/').nth(1))
+                .and_then(|t| t.parse::<u64>().ok()),
+            _ => None,
+        };
 
-        if let Ok(resp) = res {
-            if resp.status().is_success() {
-                if let Ok(mut out) = tokio::fs::File::create(&part_path).await {
-                    let mut stream = resp.bytes_stream();
-                    let mut written: u64 = 0;
-                    let mut ok = true;
-                    while let Some(chunk) = stream.next().await {
-                        match chunk {
-                            Ok(bytes) => {
-                                if out.write_all(&bytes).await.is_err() {
-                                    ok = false;
-                                    break;
-                                }
-                                written += bytes.len() as u64;
-                            }
-                            Err(_) => {
-                                ok = false;
-                                break;
-                            }
-                        }
+        if let Some(total) = total_len.filter(|&t| t > 1_048_576 && t < 100 * 1024 * 1024) {
+            let chunk_size: u64 = 1_048_576; // 1 MB
+            let sem = Arc::new(tokio::sync::Semaphore::new(4));
+            let mut tasks = Vec::new();
+            let mut start: u64 = 0;
+            while start < total {
+                let end = (start + chunk_size - 1).min(total - 1);
+                let http = state.http.clone();
+                let url = stream_url.clone();
+                let ua = user_agent.clone();
+                let permit_sem = Arc::clone(&sem);
+                tasks.push(tokio::spawn(async move {
+                    let _permit = permit_sem.acquire().await.ok()?;
+                    let resp = http
+                        .get(&url)
+                        .header("User-Agent", &ua)
+                        .header(header::RANGE, format!("bytes={}-{}", start, end))
+                        .timeout(std::time::Duration::from_secs(12))
+                        .send()
+                        .await
+                        .ok()?;
+                    if !resp.status().is_success() {
+                        return None;
                     }
-                    let _ = out.flush().await;
-                    drop(out);
-                    if ok && written > 40_000 {
-                        if fs::rename(&part_path, &final_path).is_ok() {
-                            let mut idx = state.load_cache_index();
-                            idx.insert(
-                                video_id.clone(),
-                                CachedStreamEntry {
-                                    file_name: final_name,
-                                    mime_type: mime,
-                                    size: written,
-                                    last_played_at: ProxySharedState::now_ms(),
-                                    title,
-                                    artist,
-                                },
-                            );
-                            state.save_cache_index(&idx);
-                            state.enforce_lru_limit();
-                        }
-                    } else {
-                        let _ = fs::remove_file(&part_path);
+                    let bytes = resp.bytes().await.ok()?.to_vec();
+                    Some((start, bytes))
+                }));
+                start = end + 1;
+            }
+
+            let mut parts: Vec<(u64, Vec<u8>)> = Vec::with_capacity(tasks.len());
+            let mut all_ok = true;
+            for t in tasks {
+                match t.await {
+                    Ok(Some(pair)) => parts.push(pair),
+                    _ => {
+                        all_ok = false;
+                        break;
                     }
                 }
             }
+
+            if all_ok {
+                parts.sort_by_key(|p| p.0);
+                if let Ok(mut out) = tokio::fs::File::create(&part_path).await {
+                    let mut write_ok = true;
+                    for (_, b) in parts {
+                        if out.write_all(&b).await.is_err() {
+                            write_ok = false;
+                            break;
+                        }
+                        written += b.len() as u64;
+                    }
+                    let _ = out.flush().await;
+                    drop(out);
+                    ok = write_ok && written > 40_000;
+                }
+            }
+        }
+
+        // Fallback: descarga secuencial si no se pudo obtener tamaño o falló un chunk
+        if !ok {
+            written = 0;
+            let res = state
+                .http
+                .get(&stream_url)
+                .header("User-Agent", &user_agent)
+                .send()
+                .await;
+
+            if let Ok(resp) = res {
+                if resp.status().is_success() {
+                    if let Ok(mut out) = tokio::fs::File::create(&part_path).await {
+                        let mut stream = resp.bytes_stream();
+                        let mut seq_ok = true;
+                        while let Some(chunk) = stream.next().await {
+                            match chunk {
+                                Ok(bytes) => {
+                                    if out.write_all(&bytes).await.is_err() {
+                                        seq_ok = false;
+                                        break;
+                                    }
+                                    written += bytes.len() as u64;
+                                }
+                                Err(_) => {
+                                    seq_ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        let _ = out.flush().await;
+                        drop(out);
+                        ok = seq_ok && written > 40_000;
+                    }
+                }
+            }
+        }
+
+        if ok {
+            if fs::rename(&part_path, &final_path).is_ok() {
+                let mut idx = state.load_cache_index();
+                idx.insert(
+                    video_id.clone(),
+                    CachedStreamEntry {
+                        file_name: final_name,
+                        mime_type: mime,
+                        size: written,
+                        last_played_at: ProxySharedState::now_ms(),
+                        title,
+                        artist,
+                    },
+                );
+                state.save_cache_index(&idx);
+                state.enforce_lru_limit();
+            }
+        } else {
+            let _ = fs::remove_file(&part_path);
         }
 
         if let Ok(mut active) = state.bg_downloads.lock() {
