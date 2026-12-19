@@ -4857,3 +4857,60 @@ body.window-maximized .liner-shell {
   height: 1px;
   background: rgba(255, 255, 255, 0.09);
 }
+
+/* ==================== LINER DESKTOP UI POLISH ==================== */
+.sp-player-bar {
+  background: rgba(10, 10, 13, 0.92) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+}
+
+.sp-player-bar input[type="range"] {
+  transition: height 0.14s ease, filter 0.14s ease;
+}
+
+.sp-player-bar:hover input[type="range"] {
+  filter: brightness(1.08);
+}
+
+.sp-lyrics-view {
+  background:
+    radial-gradient(ellipse at 25% 15%, rgba(var(--sp-accent-rgb), 0.22) 0%, transparent 58%),
+    radial-gradient(ellipse at 80% 85%, rgba(var(--sp-accent-rgb), 0.12) 0%, transparent 55%),
+    #08080b !important;
+}
+
+.sp-lyrics-header {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+}
+
+.sp-track-row,
+.liner-track-row {
+  border-radius: 10px !important;
+  transition: background 0.14s ease, transform 0.12s ease !important;
+}
+
+.sp-track-row:hover,
+.liner-track-row:hover {
+  background: rgba(255, 255, 255, 0.065) !important;
+}
+
+.sp-lib-row:hover,
+.liner-lib-tile:hover {
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+.sp-genre-card,
+.flux-radio-card,
+.flux-home-card {
+  border: 1px solid rgba(255, 255, 255, 0.06) !important;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, background 0.16s ease !important;
+}
+
+.sp-genre-card:hover,
+.flux-radio-card:hover,
+.flux-home-card:hover {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  transform: translateY(-2px);
+}
