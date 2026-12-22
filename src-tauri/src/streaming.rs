@@ -397,8 +397,8 @@ impl ProxySharedState {
                 .http
                 .get(&info.url)
                 .header("User-Agent", &info.user_agent)
-                .header(header::RANGE, "bytes=0-262143")
-                .timeout(std::time::Duration::from_secs(5))
+                .header(header::RANGE, "bytes=0-131071")
+                .timeout(std::time::Duration::from_secs(3))
                 .send()
                 .await
             else {

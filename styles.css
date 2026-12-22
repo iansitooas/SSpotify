@@ -2842,7 +2842,7 @@ input[type='range'].sp-range:hover::-webkit-slider-thumb {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(10px);
   user-select: none;
 }
 
@@ -3570,7 +3570,7 @@ body.window-maximized .liner-shell {
     rgba(var(--sp-accent-rgb), 0.14) 0%,
     rgba(var(--sp-accent-rgb), 0.08) 100%
   ), rgba(10, 10, 10, 0.68) !important;
-  backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid rgba(var(--sp-accent-rgb), 0.08) !important;
   -webkit-app-region: no-drag;
 }
@@ -3801,8 +3801,8 @@ body.window-maximized .liner-shell {
   width: calc(100% - 66px) !important;
   border-radius: 14px !important;
   background: rgba(16, 16, 19, 0.9) !important;
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.09) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
   padding: 0 16px !important;
@@ -3913,8 +3913,8 @@ body.window-maximized .liner-shell {
 
 .liner-ctx-menu {
   background: rgba(18, 18, 22, 0.96) !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
   border-radius: 12px !important;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6) !important;
@@ -4862,8 +4862,8 @@ body.window-maximized .liner-shell {
 .sp-player-bar {
   background: rgba(10, 10, 13, 0.92) !important;
   border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
-  backdrop-filter: blur(18px) saturate(130%);
-  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 
 .sp-player-bar input[type="range"] {

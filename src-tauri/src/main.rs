@@ -1756,8 +1756,8 @@ fn main() {
 
     let http_client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
-        .pool_idle_timeout(std::time::Duration::from_secs(60))
-        .pool_max_idle_per_host(6)
+        .pool_idle_timeout(std::time::Duration::from_secs(90))
+        .pool_max_idle_per_host(12)
         .tcp_nodelay(true)
         .build()
         .unwrap_or_else(|_| reqwest::Client::new());
