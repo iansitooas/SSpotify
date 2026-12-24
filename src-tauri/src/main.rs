@@ -1513,52 +1513,51 @@ fn updater_get_info() -> Value {
     })
 }
 
-#[tauri::command]
-async fn updater_check(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
-    let mut remote_tag = String::new();
-
-    // 1. Consultar último Release oficial en GitHub
-    if let Ok(r) = ctx
-        .proxy
-        .http
-        .get("https://api.github.com/repos/iansitooas/SSpotify/releases/latest")
+async fn find_latest_pc_release(http: &reqwest::Client) -> Option<(String, String)> {
+    let r = http
+        .get("https://api.github.com/repos/iansitooas/SSpotify/releases?per_page=10")
         .header("User-Agent", "Flux-Updater")
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-    {
-        if r.status().is_success() {
-            if let Ok(data) = r.json::<Value>().await {
-                if let Some(t) = data.get("tag_name").and_then(|v| v.as_str()) {
-                    remote_tag = t.trim_start_matches(['v', 'V']).to_string();
-                }
-            }
-        }
+        .ok()?;
+    if !r.status().is_success() {
+        return None;
     }
-
-    // 2. Fallback directo a package.json en main si GitHub API devolvió rate-limit
-    if remote_tag.is_empty() {
-        if let Ok(r) = ctx
-            .proxy
-            .http
-            .get("https://raw.githubusercontent.com/iansitooas/SSpotify/main/package.json")
-            .header("User-Agent", "Flux-Updater")
-            .send()
-            .await
-        {
-            if r.status().is_success() {
-                if let Ok(data) = r.json::<Value>().await {
-                    if let Some(v) = data.get("version").and_then(|v| v.as_str()) {
-                        remote_tag = v.trim_start_matches(['v', 'V']).to_string();
+    let releases = r.json::<Vec<Value>>().await.ok()?;
+    for rel in releases {
+        if rel.get("draft").and_then(|v| v.as_bool()).unwrap_or(false) {
+            continue;
+        }
+        let tag = rel
+            .get("tag_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim_start_matches(['v', 'V'])
+            .to_string();
+        if tag.is_empty() {
+            continue;
+        }
+        if let Some(assets) = rel.get("assets").and_then(|v| v.as_array()) {
+            for asset in assets {
+                let name = asset.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                if name.eq_ignore_ascii_case("SSpotify-Setup.exe") {
+                    if let Some(dl_url) = asset.get("browser_download_url").and_then(|v| v.as_str()) {
+                        return Some((tag, dl_url.to_string()));
                     }
                 }
             }
         }
     }
+    None
+}
 
-    if remote_tag.is_empty() {
-        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "Sin conexión a GitHub" }));
-    }
+#[tauri::command]
+async fn updater_check(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
+    // 1. Buscar únicamente el último Release que incluya SSpotify-Setup.exe (evita 404 por releases solo-Android)
+    let Some((remote_tag, _)) = find_latest_pc_release(&ctx.proxy.http).await else {
+        return Ok(json!({ "ok": false, "hasUpdate": false, "localVersion": APP_VERSION, "error": "No hay actualización de PC disponible todavía" }));
+    };
 
     let has_update = parse_semver_tuple(&remote_tag) > parse_semver_tuple(APP_VERSION);
     Ok(json!({
@@ -1571,11 +1570,14 @@ async fn updater_check(ctx: State<'_, Arc<AppCtx>>) -> Result<Value, String> {
 
 #[tauri::command]
 async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Value, String> {
-    let url = "https://github.com/iansitooas/SSpotify/releases/latest/download/SSpotify-Setup.exe";
+    let url = match find_latest_pc_release(&ctx.proxy.http).await {
+        Some((_, u)) => u,
+        None => return Err("No se encontró un instalador SSpotify-Setup.exe disponible en los últimos releases.".to_string()),
+    };
     let resp = ctx
         .proxy
         .http
-        .get(url)
+        .get(&url)
         .header("User-Agent", "Flux-Updater")
         .timeout(std::time::Duration::from_secs(180))
         .send()
