@@ -5654,9 +5654,26 @@
             if (typeof renderPlaylistChips === 'function') renderPlaylistChips();
             if (typeof initPlaylistsUI === 'function') initPlaylistsUI();
           }
-          if (Array.isArray(cloudLib.tracks) && typeof saveTrackRecord === 'function') {
-            for (const t of cloudLib.tracks) {
-              try { await saveTrackRecord(t); } catch {}
+          if (Array.isArray(cloudLib.tracks)) {
+            if (typeof trackCatalog !== 'undefined') {
+              for (const t of cloudLib.tracks) {
+                if (t && t.id) trackCatalog[t.id] = t;
+              }
+            }
+            if (typeof savedTracks !== 'undefined' && Array.isArray(savedTracks)) {
+              const byId = new Map(savedTracks.map(x => [x.id, x]));
+              for (const t of cloudLib.tracks) {
+                if (t && t.id) {
+                  const existing = byId.get(t.id);
+                  byId.set(t.id, existing ? { ...existing, ...t } : t);
+                }
+              }
+              savedTracks = Array.from(byId.values());
+            }
+            if (typeof saveTrackRecord === 'function') {
+              for (const t of cloudLib.tracks) {
+                try { await saveTrackRecord(t); } catch {}
+              }
             }
           }
           if (typeof renderLibraryView === 'function') await renderLibraryView();
