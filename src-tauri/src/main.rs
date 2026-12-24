@@ -1036,6 +1036,7 @@ async fn download_start(
         let t_clone = title.clone();
         let a_clone = artist.clone();
         let tmpl_str = template.to_string_lossy().to_string();
+        let cancel_flag = Arc::clone(&ctx.cancel_dl);
 
         let dl_ok = tokio::task::spawn_blocking(move || {
             let mut cmd = Command::new(&ytdlp);
@@ -1047,6 +1048,15 @@ async fn download_start(
                 "0",
                 "--no-playlist",
                 "--no-check-certificates",
+                "--newline",
+                "--socket-timeout",
+                "15",
+                "--retries",
+                "3",
+                "--fragment-retries",
+                "3",
+                "--retry-sleep",
+                "2",
                 "--ffmpeg-location",
                 &ffmpeg.to_string_lossy(),
                 "--postprocessor-args",
@@ -1067,6 +1077,10 @@ async fn download_start(
             if let Some(stdout) = child.stdout.take() {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().map_while(Result::ok) {
+                    if cancel_flag.load(Ordering::SeqCst) {
+                        let _ = child.kill();
+                        return false;
+                    }
                     if let Some(p_idx) = line.find('%') {
                         let prefix = &line[..p_idx];
                         if let Some(num_str) = prefix.split_whitespace().last() {
