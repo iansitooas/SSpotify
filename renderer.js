@@ -350,11 +350,20 @@ function buildCloudThemePayload() {
   });
 }
 
+let cloudPendingPush = false;
+let cloudRetryTimer = null;
+
 async function performCloudPush({ silent = false } = {}) {
-  if (!cloudLoggedIn || !window.soundVault?.authSyncPush || cloudSyncInFlight || isApplyingCloudPull) {
+  if (!cloudLoggedIn || !window.soundVault?.authSyncPush) {
     return { ok: false, skipped: true };
   }
+  if (cloudSyncInFlight || isApplyingCloudPull) {
+    // No perder cambios hechos mientras otra sincronización está en curso
+    cloudPendingPush = true;
+    return { ok: false, queued: true };
+  }
   cloudSyncInFlight = true;
+  clearTimeout(cloudRetryTimer);
   if (cloudLoggedIn) setCloudBadgeText('Sincronizando...', true);
   try {
     const recent = typeof getFluxRecentTracks === 'function' ? getFluxRecentTracks() : [];
@@ -366,14 +375,28 @@ async function performCloudPush({ silent = false } = {}) {
       if (cloudLoggedIn) setCloudBadgeText('Sincronizado', true);
       if (!silent) showToast('Biblioteca subida a la nube');
     } else {
-      if (cloudLoggedIn) setCloudBadgeText('Conectado', true);
+      if (cloudLoggedIn) setCloudBadgeText('Error al sincronizar', true);
       if (!silent) showToast(res?.error || 'Error al subir a la nube');
+      if (silent && cloudLoggedIn) {
+        cloudRetryTimer = setTimeout(() => performCloudPush({ silent: true }), 8000);
+      }
     }
     return res;
   } finally {
     cloudSyncInFlight = false;
+    if (cloudPendingPush && cloudLoggedIn && !isApplyingCloudPull) {
+      cloudPendingPush = false;
+      setTimeout(() => performCloudPush({ silent: true }), 400);
+    }
   }
 }
+
+document.getElementById('btnCloudPushNow')?.addEventListener('click', () => {
+  performCloudPush({ silent: false });
+});
+document.getElementById('btnCloudPullNow')?.addEventListener('click', () => {
+  performCloudPull({ silent: false });
+});
 
 function scheduleCloudAutoPush() {
   if (!cloudLoggedIn || isApplyingCloudPull || !window.soundVault?.authSyncPush) return;

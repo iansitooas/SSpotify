@@ -1,6 +1,6 @@
 {
   "name": "flux",
-  "version": "2.4.4",
+  "version": "2.4.5",
   "description": "Flux — Pure speed, pure sound (Tauri v2 + Rust & Android)",
   "author": "Flux",
   "scripts": {
