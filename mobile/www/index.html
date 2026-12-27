@@ -2210,7 +2210,7 @@
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
         </svg>
-        <span id="otaHeaderVersion">v2.4.11</span>
+        <span id="otaHeaderVersion">v2.4.12</span>
       </button>
       <button class="header-badge header-storage-btn" id="storageBadge" style="display:none;" title="Offline">
         <span id="storageBadgeIcon">⚡</span>
@@ -2747,7 +2747,9 @@
           return '';
         }
         const idStr = String(track?.id || '');
-        const ytId = (idStr.startsWith('yt_') && idStr.length === 14) ? idStr.slice(3) : '';
+        const ytId = (track?.videoId && String(track.videoId).length === 11)
+          ? String(track.videoId)
+          : ((idStr.startsWith('yt_') && idStr.length === 14) ? idStr.slice(3) : '');
         const artistRaw = String(track?.artist || '').trim();
         const cleanArtist = /^(?:artista|spotify|youtube)$/i.test(artistRaw) ? '' : artistRaw;
         const q = `${cleanArtist} ${track?.title || ''}`.trim();
@@ -3029,6 +3031,7 @@
       }
     }
 
+    let lastCompletedSeq = -1;
     window.__sspotifyNativePlayerState = async (seq, isPlayingNow, posMs, durMs, stateName, errMsg) => {
       if (seq !== activePlaySeq) return;
       nativeIsPlaying = Boolean(isPlayingNow);
@@ -3048,7 +3051,10 @@
       syncMobileActiveLyricLine(nativeCurrentSec);
 
       if (stateName === 'completed' && !isScrubbing) {
-        playNext();
+        if (lastCompletedSeq !== seq) {
+          lastCompletedSeq = seq;
+          playNext();
+        }
       } else if (stateName === 'error') {
         const track = currentQueue[currentIndex];
         if (trackRetryCount < 1 && track) {
@@ -3144,7 +3150,9 @@
           return;
         }
 
-        const ytId = (idStr.startsWith('yt_') && idStr.length === 14) ? idStr.slice(3) : '';
+        const ytId = (track?.videoId && String(track.videoId).length === 11)
+          ? String(track.videoId)
+          : ((idStr.startsWith('yt_') && idStr.length === 14) ? idStr.slice(3) : '');
         const artistRaw = String(track?.artist || '').trim();
         const cleanArtist = /^(?:artista|spotify|youtube)$/i.test(artistRaw) ? '' : artistRaw;
         const q = `${cleanArtist} ${track?.title || ''}`.trim();
