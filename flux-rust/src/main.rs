@@ -2,6 +2,9 @@ use iced::widget::{
     button, column, container, row, scrollable, slider, text, text_input, Column, Row, Space,
 };
 use iced::{Alignment, Background, Border, Color, Element, Length, Task, Theme};
+use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
 
 const BG_BASE: Color = Color::from_rgb(0.05, 0.05, 0.06);
 const BG_SURFACE: Color = Color::from_rgb(0.09, 0.09, 0.11);
@@ -32,30 +35,72 @@ struct Track {
 }
 
 #[derive(Debug, Clone)]
-enum Message {
-    Navigate(NavPage),
-    SearchChanged(String),
-    SelectTrack(usize),
-    TogglePlay,
-    PrevTrack,
-    NextTrack,
-    SeekChanged(f32),
-    VolumeChanged(f32),
+struct Playlist {
+    name: String,
+    track_count: usize,
 }
 
-struct FluxApp {
-    page: NavPage,
-    search_query: String,
-    tracks: Vec<Track>,
-    current_index: Option<usize>,
-    is_playing: bool,
-    position: f32,
-    volume: f32,
-}
+fn load_flux_library() -> (Vec<Track>, Vec<Playlist>) {
+    let path: Option<PathBuf> = dirs::data_dir().map(|d| d.join("SSpotify").join("library.json"));
+    if let Some(p) = path {
+        if let Ok(raw) = fs::read_to_string(p) {
+            if let Ok(val) = serde_json::from_str::<Value>(&raw) {
+                let tracks = val
+                    .get("tracks")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .take(200)
+                            .map(|t| Track {
+                                title: t
+                                    .get("title")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("Sin título")
+                                    .to_string(),
+                                artist: t
+                                    .get("artist")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("Artista")
+                                    .to_string(),
+                                duration_secs: t
+                                    .get("duration")
+                                    .and_then(|v| v.as_u64())
+                                    .unwrap_or(0) as u32,
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
 
-impl FluxApp {
-    fn new() -> (Self, Task<Message>) {
-        let tracks = vec![
+                let playlists = val
+                    .get("playlists")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(|pl| Playlist {
+                                name: pl
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("Playlist")
+                                    .to_string(),
+                                track_count: pl
+                                    .get("trackIds")
+                                    .and_then(|v| v.as_array())
+                                    .map(|a| a.len())
+                                    .unwrap_or(0),
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+
+                if !tracks.is_empty() || !playlists.is_empty() {
+                    return (tracks, playlists);
+                }
+            }
+        }
+    }
+
+    (
+        vec![
             Track {
                 title: "Pure Speed, Pure Sound".into(),
                 artist: "Flux Native Engine".into(),
@@ -71,14 +116,46 @@ impl FluxApp {
                 artist: "InnerTube + HTTP Range".into(),
                 duration_secs: 218,
             },
-        ];
+        ],
+        Vec::new(),
+    )
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    Navigate(NavPage),
+    SearchChanged(String),
+    SelectTrack(usize),
+    TogglePlay,
+    PrevTrack,
+    NextTrack,
+    SeekChanged(f32),
+    VolumeChanged(f32),
+}
+
+struct FluxApp {
+    page: NavPage,
+    search_query: String,
+    tracks: Vec<Track>,
+    playlists: Vec<Playlist>,
+    current_index: Option<usize>,
+    is_playing: bool,
+    position: f32,
+    volume: f32,
+}
+
+impl FluxApp {
+    fn new() -> (Self, Task<Message>) {
+        let (tracks, playlists) = load_flux_library();
+        let initial_idx = if tracks.is_empty() { None } else { Some(0) };
 
         (
             Self {
                 page: NavPage::Home,
                 search_query: String::new(),
                 tracks,
-                current_index: Some(0),
+                playlists,
+                current_index: initial_idx,
                 is_playing: false,
                 position: 0.0,
                 volume: 80.0,
@@ -226,6 +303,40 @@ impl FluxApp {
                 .padding(12)
                 .size(15);
             content = content.push(input);
+        }
+
+        if self.page == NavPage::Library && !self.playlists.is_empty() {
+            let mut pl_col = Column::new()
+                .spacing(6)
+                .push(text("Playlists").size(16).color(TEXT_MUTED));
+            for pl in &self.playlists {
+                pl_col = pl_col.push(
+                    container(
+                        row![
+                            text(&pl.name)
+                                .size(14)
+                                .color(TEXT_PRIMARY)
+                                .width(Length::Fill),
+                            text(format!("{} canciones", pl.track_count))
+                                .size(12)
+                                .color(TEXT_MUTED),
+                        ]
+                        .align_y(Alignment::Center),
+                    )
+                    .padding([8, 12])
+                    .style(|_| container::Style {
+                        background: Some(Background::Color(Color::from_rgba(
+                            1.0, 1.0, 1.0, 0.04,
+                        ))),
+                        border: Border {
+                            radius: 8.0.into(),
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+                );
+            }
+            content = content.push(pl_col);
         }
 
         let query = self.search_query.trim().to_lowercase();
