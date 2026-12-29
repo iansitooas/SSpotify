@@ -3,6 +3,7 @@
   "version": "2.4.12",
   "description": "Flux — Pure speed, pure sound (Tauri v2 + Rust & Android)",
   "author": "Flux",
+  "license": "MIT",
   "scripts": {
     "setup": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1",
     "deps": "powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -DepsOnly",
