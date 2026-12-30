@@ -10,8 +10,8 @@ android {
         applicationId "com.sspotify.app"
         minSdk 24
         targetSdk 34
-        versionCode 58
-        versionName "2.4.12"
+        versionCode 59
+        versionName "2.4.13"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }

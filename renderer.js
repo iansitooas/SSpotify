@@ -407,7 +407,9 @@ function scheduleCloudAutoPush() {
 }
 
 async function performCloudPull({ silent = false, pushIfEmpty = false } = {}) {
-  if (!cloudLoggedIn || !window.soundVault?.authSyncPull) return { ok: false, skipped: true };
+  if (!cloudLoggedIn || !window.soundVault?.authSyncPull || cloudSyncInFlight) {
+    return { ok: false, skipped: true };
+  }
   cloudSyncInFlight = true;
   isApplyingCloudPull = true;
   setCloudBadgeText('Sincronizando...', true);

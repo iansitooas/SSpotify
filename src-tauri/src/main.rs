@@ -1597,7 +1597,8 @@ async fn updater_apply(ctx: State<'_, Arc<AppCtx>>, app: AppHandle) -> Result<Va
     let out_path = std::env::temp_dir().join("Flux-Setup.exe");
     fs::write(&out_path, &bytes).map_err(|e| format!("No se pudo guardar instalador: {}", e))?;
 
-    let _ = Command::new(&out_path).spawn();
+    // Instalación silenciosa NSIS (/S): actualiza sin asistente ni reconfigurar todo
+    let _ = Command::new(&out_path).arg("/S").spawn();
     let app_clone = app.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(900)).await;
