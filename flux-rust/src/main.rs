@@ -16,6 +16,10 @@ const TEXT_MUTED: Color = Color::from_rgb(0.60, 0.60, 0.66);
 const ACCENT: Color = Color::from_rgb(0.24, 0.85, 0.56);
 
 fn main() -> iced::Result {
+    // Use tiny-skia by default so Flux opens instantaneously on every Windows PC (~28 MB RAM)
+    if std::env::var_os("ICED_BACKEND").is_none() {
+        std::env::set_var("ICED_BACKEND", "tiny-skia");
+    }
     iced::application("Flux (Native Rust)", FluxApp::update, FluxApp::view)
         .theme(|_| Theme::Dark)
         .window_size((1180.0, 760.0))
